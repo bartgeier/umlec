@@ -12456,7 +12456,9 @@ static const int font_ui_bolditalic_ttf_len = 24552;
 
 #define PI_F      3.14159265f
 #define GRID      10.0f
-#define TB_H      44            /* toolbar height (px) */
+#define TOOL_H    44            /* toolbar height (px) */
+#define TAB_H     28            /* tab bar height (px), directly below the toolbar */
+#define TB_H      (TOOL_H + TAB_H)   /* everything above the canvas */
 #define PANEL_W   320           /* properties panel width (px) */
 #define FONT_W    17.0f         /* element font size (world units): calibrated against UMLet's own export (same text is 1.33x wider than at 13) */
 #define LINE_H    15.4f         /* element line pitch (world units): UMLet's lines are closer together than the font size suggests */
@@ -14015,7 +14017,7 @@ static void editor_input(Elem *e)
         }
     }
     if (key_rep(KEY_ENTER) || key_rep(KEY_KP_ENTER)) { text_insert(e, ed_pos, "\n", 1); ed_pos++; changed = true; type_break_after = true; }
-    if (key_rep(KEY_TAB)) { text_insert(e, ed_pos, "  ", 2); ed_pos += 2; changed = true; type_break_after = true; }
+    if (key_rep(KEY_TAB) && !IsKeyDown(KEY_LEFT_CONTROL) && !IsKeyDown(KEY_RIGHT_CONTROL)) { text_insert(e, ed_pos, "  ", 2); ed_pos += 2; changed = true; type_break_after = true; }
     if (key_rep(KEY_BACKSPACE) && ed_pos > 0) {
         int p = ed_pos - 1;
         while (p > 0 && ((unsigned char)e->text[p] & 0xC0) == 0x80) p--;
@@ -14502,7 +14504,7 @@ static void draw_panel(int W, int H)
 static int win_w = 1280, win_h = 800;      /* window size, updated every frame (needed to fit a new document) */
 static bool quit_now = false;              /* set when the program should exit */
 
-enum { AFTER_NONE, AFTER_NEW, AFTER_OPEN_DIALOG, AFTER_OPEN_PATH, AFTER_QUIT };      /* what to do once it is safe */
+enum { AFTER_NONE, AFTER_NEW, AFTER_OPEN_DIALOG, AFTER_OPEN_PATH, AFTER_QUIT, AFTER_CLOSE_TAB };      /* what to do once it is safe */
 enum { MSG_NONE, MSG_UNSAVED, MSG_OVERWRITE, MSG_ERROR };
 enum { DLG_NONE, DLG_OPEN, DLG_SAVE };
 enum { MB_FIRST, MB_SECOND, MB_CANCEL };                                             /* prompt buttons, left to right */
@@ -14730,28 +14732,118 @@ static void msg_open(int kind, const char *text, int after, const char *after_pa
     snprintf(mbox.path, sizeof mbox.path, "%.1023s", path ? path : "");
 }
 
+/* ---- tabs: every open diagram has a tab ----
+ * The diagram being edited lives in the ordinary globals (E, cam, undo history, ...), so all the editing code stays as it is.
+ * The other tabs keep their state in `tabs[]`; switching stashes the globals into the slot of the tab being left and loads
+ * those of the tab being entered (pointer swaps, no copying of elements).  The slot of the active tab is stale. */
+#define MAX_TABS 16
+typedef struct {
+    Elem *E; int nE, capE; unsigned uid_counter, z_counter; float cx, cy, cz;
+    char path[1024]; bool autofit, modified; unsigned rev; int pending_kind; bool type_break_after, break_next;
+    Snap *hist; int nhist, caphist, hcur; size_t undo_bytes; unsigned snap_serial, saved_id, committed_rev; int last_kind; double last_t;
+} Doc;
+static Doc tabs[MAX_TABS];
+static int ntabs = 1, cur_tab = 0;
+
+static void doc_stash(Doc *d)
+{
+    d->E = E; d->nE = nE; d->capE = capE; d->uid_counter = uid_counter; d->z_counter = z_counter;
+    d->cx = cam.x; d->cy = cam.y; d->cz = cam.zoom;
+    snprintf(d->path, sizeof d->path, "%s", cur_path);
+    d->autofit = autofit; d->modified = modified; d->rev = rev; d->pending_kind = pending_kind;
+    d->type_break_after = type_break_after; d->break_next = break_next;
+    d->hist = hist; d->nhist = nhist; d->caphist = caphist; d->hcur = hcur; d->undo_bytes = undo_bytes;
+    d->snap_serial = snap_serial; d->saved_id = saved_id; d->committed_rev = committed_rev; d->last_kind = last_kind; d->last_t = last_t;
+}
+static void doc_load(const Doc *d)
+{
+    E = d->E; nE = d->nE; capE = d->capE; uid_counter = d->uid_counter; z_counter = d->z_counter;
+    cam.x = d->cx; cam.y = d->cy; cam.zoom = d->cz;
+    snprintf(cur_path, sizeof cur_path, "%s", d->path);
+    autofit = d->autofit; modified = d->modified; rev = d->rev; pending_kind = d->pending_kind;
+    type_break_after = d->type_break_after; break_next = d->break_next;
+    hist = d->hist; nhist = d->nhist; caphist = d->caphist; hcur = d->hcur; undo_bytes = d->undo_bytes;
+    snap_serial = d->snap_serial; saved_id = d->saved_id; committed_rev = d->committed_rev; last_kind = d->last_kind; last_t = d->last_t;
+    nglue = 0; ed_focus = false; ed_pos = 0; rb_on = false;                 /* transient interaction state belongs to no diagram */
+    order_dirty = true; dirty = true; title_dirty = true;
+}
+/* Make the globals an empty, unsaved diagram with a fresh undo history (the previous contents must be stashed or freed). */
+static void doc_fresh(void)
+{
+    E = NULL; nE = capE = 0; uid_counter = z_counter = 0;
+    cam.x = 0; cam.y = 0; cam.zoom = 1;
+    cur_path[0] = '\0'; autofit = false; modified = false; rev = 0; pending_kind = UC_ACTION;
+    type_break_after = break_next = false;
+    hist = NULL; nhist = caphist = 0; hcur = -1; undo_bytes = 0; snap_serial = saved_id = committed_rev = 0; last_kind = UC_ACTION; last_t = -100;
+    nglue = 0; ed_focus = false; ed_pos = 0; rb_on = false;
+    undo_reset();
+    fit_all(win_w, win_h);
+    order_dirty = true; dirty = true; title_dirty = true;
+}
+static void doc_free_current(void)
+{
+    clear_all(); free(E); E = NULL; nE = capE = 0;
+    while (nhist > 0) snap_free(&hist[--nhist]);
+    free(hist); hist = NULL; caphist = 0; hcur = -1; undo_bytes = 0;
+}
+static bool tab_is_modified(int i) { return i == cur_tab ? modified : tabs[i].modified; }
+static const char *tab_path(int i) { return i == cur_tab ? cur_path : tabs[i].path; }
+static void tab_label(int i, char *buf, size_t n)
+{
+    const char *p = tab_path(i);
+    snprintf(buf, n, "%s%s", p[0] ? GetFileName(p) : "untitled", tab_is_modified(i) ? " *" : "");
+}
+static void tab_switch(int i)
+{
+    if (i < 0 || i >= ntabs || i == cur_tab) return;
+    doc_stash(&tabs[cur_tab]);
+    cur_tab = i;
+    doc_load(&tabs[i]);
+}
+/* A new empty tab at the end; it becomes the active one. */
+static bool tab_add_empty(void)
+{
+    if (ntabs >= MAX_TABS) { set_status("too many open diagrams: close a tab first"); return false; }
+    doc_stash(&tabs[cur_tab]);
+    cur_tab = ntabs++;
+    doc_fresh();
+    return true;
+}
+/* Close the active tab without asking.  The last tab is never removed: it is replaced by an empty diagram. */
+static void tab_remove_current(void)
+{
+    int i;
+    doc_free_current();
+    if (ntabs == 1) { doc_fresh(); return; }
+    for (i = cur_tab; i < ntabs - 1; i++) tabs[i] = tabs[i + 1];
+    ntabs--;
+    if (cur_tab >= ntabs) cur_tab = ntabs - 1;
+    doc_load(&tabs[cur_tab]);
+}
+
 static void doc_new(void)
 {
-    clear_all();
-    cur_path[0] = '\0';
-    nglue = 0; ed_focus = false; rb_on = false;
-    undo_reset();
-    autofit = false;
-    fit_all(win_w, win_h);
-    title_dirty = true; dirty = true;
+    if (!tab_add_empty()) return;
     set_status("new diagram");
 }
 static bool doc_open(const char *path)
 {
+    int i, old = cur_tab;
+    bool pristine;
+    for (i = 0; i < ntabs; i++)
+        if (!strcmp(tab_path(i), path)) { tab_switch(i); set_status("already open"); return true; }
+    pristine = !cur_path[0] && !modified && !can_undo();                 /* an untouched new diagram makes way for the file */
+    if (!tab_add_empty()) return false;
     if (!load_uxf(path)) {
         char t[500];
+        tab_remove_current(); tab_switch(old);
         snprintf(t, sizeof t, "Could not open\n%.300s\nIt is not a readable UMLet diagram.", path);
         msg_open(MSG_ERROR, t, AFTER_NONE, NULL, NULL);
         return false;
     }
-    nglue = 0; ed_focus = false; rb_on = false;
     undo_reset();
     fit_all(win_w, win_h); autofit = true;
+    if (pristine) { tab_switch(old); tab_remove_current(); tab_switch(ntabs - 1); }
     title_dirty = true; dirty = true;
     {
         char t[1100];
@@ -14760,25 +14852,37 @@ static bool doc_open(const char *path)
     }
     return true;
 }
+static void prompt_unsaved(int act, const char *path)
+{
+    char t[400];
+    snprintf(t, sizeof t, "Save changes to\n%.200s\nbefore continuing?", cur_path[0] ? GetFileName(cur_path) : "this diagram");
+    msg_open(MSG_UNSAVED, t, act, path, NULL);
+}
+/* Quitting: every diagram with unsaved changes is shown and asked about, one after the other. */
+static void quit_step(void)
+{
+    int i;
+    for (i = 0; i < ntabs; i++) if (tab_is_modified(i)) break;
+    if (i == ntabs) { quit_now = true; return; }
+    tab_switch(i);
+    prompt_unsaved(AFTER_QUIT, NULL);
+}
 static void perform_action(int act, const char *path)
 {
     switch (act) {
     case AFTER_NEW: doc_new(); break;
     case AFTER_OPEN_DIALOG: dlg_open(DLG_OPEN, AFTER_NONE, NULL); break;
     case AFTER_OPEN_PATH: doc_open(path); break;
-    case AFTER_QUIT: quit_now = true; break;
+    case AFTER_QUIT: quit_step(); break;
+    case AFTER_CLOSE_TAB: tab_remove_current(); break;
     default: break;
     }
 }
-/* Run `act`, but first ask what to do with unsaved changes if there are any. */
+/* Run `act`; closing a diagram (or the program) first asks what to do with unsaved changes. */
 static void request_action(int act, const char *path)
 {
-    if (modified && (act == AFTER_NEW || act == AFTER_OPEN_PATH || act == AFTER_QUIT)) {
-        char t[400];
-        snprintf(t, sizeof t, "Save changes to\n%.200s\nbefore continuing?", cur_path[0] ? GetFileName(cur_path) : "this diagram");
-        msg_open(MSG_UNSAVED, t, act, path, NULL);
-        return;
-    }
+    if (act == AFTER_QUIT) { quit_step(); return; }
+    if (act == AFTER_CLOSE_TAB && modified) { prompt_unsaved(act, path); return; }
     perform_action(act, path);
 }
 /* Save to the file of the diagram; a diagram without a file name goes through Save As. */
@@ -14829,6 +14933,7 @@ static void msg_choose(int button, double now)
             if (save_doc(cur_path, now)) { title_dirty = true; perform_action(after, ap); }
             else msg_open(MSG_ERROR, "Could not save the diagram.", AFTER_NONE, NULL, NULL);
         } else if (button == MB_SECOND) {                           /* Discard */
+            if (after == AFTER_QUIT) tab_remove_current();           /* this diagram is dropped; the next one is asked about */
             perform_action(after, ap);
         }                                                           /* Cancel: nothing happens */
     } else if (kind == MSG_OVERWRITE) {
@@ -15030,7 +15135,7 @@ static void file_command(int idx, double now)
 static void menu_draw(double now)
 {
     Rectangle fb = { 8, 7, 58, 30 };
-    Rectangle mr = { 8, (float)TB_H, 300, (float)FILE_MENU_N*30 + 8 };
+    Rectangle mr = { 8, (float)TOOL_H, 300, (float)FILE_MENU_N*30 + 8 };
     Vector2 m = GetMousePosition();
     int i, pick = -1;
     DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
@@ -15049,6 +15154,86 @@ static void menu_draw(double now)
     if (pick >= 0) { file_menu_open = false; file_command(pick, now); return; }
     if (IsKeyPressed(KEY_ESCAPE)) file_menu_open = false;
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) file_menu_open = false;
+}
+
+/* ------------------------------------------------------------------- tab bar */
+
+typedef struct { Rectangle r, x; } TabBox;
+#define TAB_FS 15
+/* Where the tabs are: as wide as their names need (60..220 px), squeezed evenly when they do not all fit. Returns the "+" button in *plus. */
+static void tab_layout(int W, TabBox *tb, Rectangle *plus)
+{
+    float want[MAX_TABS], total = 0, avail = (float)W - 44, x = 4, k = 1;
+    int i;
+    for (i = 0; i < ntabs; i++) {
+        char l[300];
+        tab_label(i, l, sizeof l);
+        want[i] = fminf(220.0f, fmaxf(90.0f, text_w(l, TAB_FS) + 40.0f));
+        total += want[i] + 2;
+    }
+    if (total > avail) k = avail/total;
+    for (i = 0; i < ntabs; i++) {
+        float w = fmaxf(60.0f, want[i]*k);
+        tb[i].r = (Rectangle){ x, (float)TOOL_H + 3, w, (float)TAB_H - 3 };
+        tb[i].x = (Rectangle){ x + w - 22, (float)TOOL_H + 3 + ((float)TAB_H - 3 - 16)/2, 16, 16 };
+        x += w + 2;
+    }
+    *plus = (Rectangle){ x + 2, (float)TOOL_H + 4, 26, (float)TAB_H - 5 };
+}
+/* Mouse on the tab bar: click = show that diagram, x or middle click = close it, + = new diagram. */
+static void tabs_input(int W)
+{
+    TabBox tb[MAX_TABS]; Rectangle plus;
+    Vector2 m = GetMousePosition();
+    bool lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT), mp = IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE);
+    int i;
+    if ((!lp && !mp) || m.y < TOOL_H || m.y >= TB_H) return;
+    tab_layout(W, tb, &plus);
+    for (i = 0; i < ntabs; i++) {
+        if (!CheckCollisionPointRec(m, tb[i].r)) continue;
+        if (mp || CheckCollisionPointRec(m, tb[i].x)) { tab_switch(i); request_action(AFTER_CLOSE_TAB, NULL); }
+        else tab_switch(i);
+        return;
+    }
+    if (lp && CheckCollisionPointRec(m, plus)) request_action(AFTER_NEW, NULL);
+}
+static void tabs_draw(int W)
+{
+    TabBox tb[MAX_TABS]; Rectangle plus;
+    Vector2 m = GetMousePosition();
+    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open;
+    int i;
+    DrawRectangle(0, TOOL_H, W, TAB_H, (Color){ 222, 222, 222, 255 });
+    tab_layout(W, tb, &plus);
+    for (i = 0; i < ntabs; i++) {
+        bool act = i == cur_tab, hov = live && CheckCollisionPointRec(m, tb[i].r), xh = hov && CheckCollisionPointRec(m, tb[i].x);
+        char l[300]; int n; float room = tb[i].r.width - 34;
+        Color bg = act ? (Color){ 250, 250, 250, 255 } : (hov ? (Color){ 236, 236, 236, 255 } : (Color){ 205, 205, 205, 255 });
+        DrawRectangleRec(tb[i].r, bg);
+        DrawRectangleLinesEx(tb[i].r, 1, (Color){ 170, 170, 170, 255 });
+        if (act) { DrawRectangle((int)tb[i].r.x + 1, (int)tb[i].r.y, (int)tb[i].r.width - 2, 2, SELC); DrawRectangle((int)tb[i].r.x + 1, TB_H - 1, (int)tb[i].r.width - 2, 2, bg); }
+        tab_label(i, l, sizeof l);
+        n = (int)strlen(l);
+        while (n > 1 && text_w(l, TAB_FS) > room) {                       /* too long: shorten the name, keep the " *" */
+            char *star = tab_is_modified(i) ? l + strlen(l) - 2 : NULL;
+            int cut = star ? (int)(star - l) : n;
+            if (cut <= 1) break;
+            cut--; while (cut > 1 && ((unsigned char)l[cut] & 0xC0) == 0x80) cut--;
+            if (star) memmove(l + cut, star, 3); else l[cut] = '\0';
+            n = (int)strlen(l);
+        }
+        text_draw(l, (Vector2){ tb[i].r.x + 10, tb[i].r.y + 5 }, TAB_FS, act ? BLACK : (Color){ 70, 70, 70, 255 });
+        if (xh) DrawRectangleRec(tb[i].x, (Color){ 215, 150, 150, 255 });
+        {   float cx = tb[i].x.x + 8, cy = tb[i].x.y + 8; Color xc = xh ? WHITE : (Color){ 110, 110, 110, 255 };
+            DrawLineEx((Vector2){ cx - 3.5f, cy - 3.5f }, (Vector2){ cx + 3.5f, cy + 3.5f }, 1.5f, xc);
+            DrawLineEx((Vector2){ cx - 3.5f, cy + 3.5f }, (Vector2){ cx + 3.5f, cy - 3.5f }, 1.5f, xc); }
+    }
+    {   bool ph = live && CheckCollisionPointRec(m, plus);
+        if (ph) DrawRectangleRec(plus, (Color){ 236, 236, 236, 255 });
+        DrawLineEx((Vector2){ plus.x + 7, plus.y + plus.height/2 }, (Vector2){ plus.x + plus.width - 7, plus.y + plus.height/2 }, 1.5f, (Color){ 90, 90, 90, 255 });
+        DrawLineEx((Vector2){ plus.x + plus.width/2, plus.y + 6 }, (Vector2){ plus.x + plus.width/2, plus.y + plus.height - 6 }, 1.5f, (Color){ 90, 90, 90, 255 });
+    }
+    DrawLine(0, TB_H, W, TB_H, (Color){ 170, 170, 170, 255 });
 }
 
 /* ------------------------------------------------------------- self test */
@@ -15414,28 +15599,47 @@ static int selftest(void)
         snprintf(dlg.name, sizeof dlg.name, "a/b");      r = dlg_accept(o, sizeof o); CHECK(r == DR_NONE && dlg.err[0]);
         snprintf(dlg.name, sizeof dlg.name, "%s", "");   r = dlg_accept(o, sizeof o); CHECK(r == DR_NONE && dlg.err[0]);
 
-        /* documents and the flows around unsaved changes */
+        /* tabs: every diagram has its own; unsaved changes are asked about only when a tab is closed or the program quits */
         clear_all(); nglue = 0; sel_clear(); mbox.kind = MSG_NONE; quit_now = false; cur_path[0] = 0;
         elem_add("UMLClass", 0, 0, 100, 50, "X", 1); elem_add("UMLClass", 200, 0, 100, 50, "Y", 1);
         undo_reset();
-        n_before = nE;
-        request_action(AFTER_NEW, NULL);                                                                   /* nothing modified: no question */
-        CHECK(mbox.kind == MSG_NONE && nE == 0);
-        elem_add("UMLClass", 0, 0, 100, 50, "X", 1); elem_add("UMLClass", 200, 0, 100, 50, "Y", 1); touch();
-        request_action(AFTER_NEW, NULL);
-        CHECK(mbox.kind == MSG_UNSAVED && nE == n_before);                                                  /* modified: asks, changes nothing yet */
+        CHECK(ntabs == 1 && cur_tab == 0);
+        request_action(AFTER_NEW, NULL);                                                                   /* New: a new tab, nothing asked, nothing lost */
+        CHECK(mbox.kind == MSG_NONE && ntabs == 2 && cur_tab == 1 && nE == 0 && !modified);
+        elem_add("UMLClass", 0, 0, 100, 50, "Z", 1); touch();
+        tab_switch(0);
+        CHECK(cur_tab == 0 && nE == 2 && !modified && !strcmp(E[0].text, "X"));                             /* the first diagram is as it was left */
+        tab_switch(1);
+        CHECK(nE == 1 && modified && tab_is_modified(1) && !tab_is_modified(0) && !strcmp(E[0].text, "Z"));
+        {   char l[300];
+            tab_label(1, l, sizeof l); CHECK(!strcmp(l, "untitled *"));                                     /* unsaved changes: an asterisk */
+            tab_label(0, l, sizeof l); CHECK(!strcmp(l, "untitled"));
+        }
+        request_action(AFTER_CLOSE_TAB, NULL);                                                              /* closing a modified tab asks */
+        CHECK(mbox.kind == MSG_UNSAVED && ntabs == 2);
         msg_choose(MB_CANCEL, 0);
-        CHECK(mbox.kind == MSG_NONE && nE == n_before && modified);                                         /* Cancel keeps everything */
-        request_action(AFTER_NEW, NULL);
+        CHECK(mbox.kind == MSG_NONE && ntabs == 2 && nE == 1 && modified);
+        request_action(AFTER_CLOSE_TAB, NULL);
         msg_choose(MB_SECOND, 0);                                                                           /* Discard */
-        CHECK(mbox.kind == MSG_NONE && nE == 0 && !modified && cur_path[0] == 0);
+        CHECK(mbox.kind == MSG_NONE && ntabs == 1 && cur_tab == 0 && nE == 2 && !modified);
+        request_action(AFTER_CLOSE_TAB, NULL);                                                              /* unmodified: no question; the last tab becomes empty */
+        CHECK(mbox.kind == MSG_NONE && ntabs == 1 && nE == 0 && !modified && cur_path[0] == 0);
 
         snprintf(pa, sizeof pa, "%s/cur.uxf", B); snprintf(pb, sizeof pb, "%s/b.uxf", B);
         elem_add("UMLClass", 0, 0, 100, 50, "Edited", 6); undo_reset(); snprintf(cur_path, sizeof cur_path, "%.1023s", pa); touch();
-        request_action(AFTER_OPEN_PATH, pb);                                                                /* "Save" with a file name: saves, then opens */
-        CHECK(mbox.kind == MSG_UNSAVED);
-        msg_choose(MB_FIRST, 0);
-        CHECK(FileExists(pa) && nE == 1 && !strcmp(E[0].text, "FromFile") && !modified && strstr(cur_path, "/b.uxf"));
+        request_action(AFTER_OPEN_PATH, pb);                                                                /* Open: a new tab, the modified one stays as it is */
+        CHECK(mbox.kind == MSG_NONE && ntabs == 2 && cur_tab == 1 && nE == 1 && !strcmp(E[0].text, "FromFile") && !modified && strstr(cur_path, "/b.uxf"));
+        CHECK(tab_is_modified(0) && !strcmp(tabs[0].path, pa));
+        tab_switch(0);
+        request_action(AFTER_OPEN_PATH, pb);                                                                /* already open: that tab is shown */
+        CHECK(ntabs == 2 && cur_tab == 1 && strstr(cur_path, "/b.uxf"));
+        tab_switch(0);
+        request_action(AFTER_QUIT, NULL);                                                                   /* the modified tab is shown and asked about */
+        CHECK(mbox.kind == MSG_UNSAVED && !quit_now && cur_tab == 0);
+        msg_choose(MB_FIRST, 0);                                                                            /* Save (it has a name): saved, quitting goes on */
+        CHECK(FileExists(pa) && quit_now && mbox.kind == MSG_NONE && !tab_is_modified(0));
+        quit_now = false;
+        while (ntabs > 1) tab_remove_current();
 
         clear_all(); cur_path[0] = 0; elem_add("UMLClass", 0, 0, 100, 50, "NoName", 6); undo_reset(); touch();
         request_action(AFTER_QUIT, NULL);                                                                   /* "Save" without a name: Save As, then quit */
@@ -15452,6 +15656,13 @@ static int selftest(void)
         CHECK(mbox.kind == MSG_UNSAVED && !quit_now);
         msg_choose(MB_CANCEL, 0);
         CHECK(!quit_now && mbox.kind == MSG_NONE);
+        tab_add_empty(); elem_add("UMLClass", 0, 0, 100, 50, "Second", 6); touch();                           /* two modified diagrams: each is asked about */
+        request_action(AFTER_QUIT, NULL);
+        CHECK(mbox.kind == MSG_UNSAVED && cur_tab == 0 && !quit_now);
+        msg_choose(MB_SECOND, 0);                                                                           /* Discard the first: it is closed, the second is asked */
+        CHECK(mbox.kind == MSG_UNSAVED && ntabs == 1 && !strcmp(E[0].text, "Second") && !quit_now);
+        msg_choose(MB_CANCEL, 0);
+        CHECK(mbox.kind == MSG_NONE && !quit_now && ntabs == 1 && modified);
         modified = false;
 
         /* overwriting asks; the default (Enter) is never "Replace" - here: the logic only */
@@ -15475,6 +15686,7 @@ static int selftest(void)
         CHECK(doc_open(pa) && nE == 1 && !strcmp(E[0].text, "FromFile") && !modified && !can_undo());       /* history starts fresh */
 
         /* clean up */
+        while (ntabs > 1) tab_remove_current();
         clear_all(); cur_path[0] = 0; modified = false; dlg.mode = DLG_NONE; last_dir[0] = 0; dlg.dir[0] = 0; free(dlg.ent); dlg.ent = NULL; dlg.nent = dlg.capent = 0;
         {   static const char *junk[] = { "A.uxf", "b.uxf", "c.txt", ".hidden.uxf", "bad.uxf", "cur.uxf", "q.uxf", "newfile.uxf", "sub1/inner.uxf" };
             for (i = 0; i < (int)(sizeof junk/sizeof junk[0]); i++) { snprintf(f, sizeof f, "%s/%s", B, junk[i]); remove(f); }
@@ -15866,6 +16078,7 @@ enum { DM_NONE, DM_PAN, DM_MOVE, DM_RESIZE, DM_PT, DM_RUBBER };
 
 int main(int argc, char **argv)
 {
+    const char *extra_paths[MAX_TABS]; int n_extra = 0;
     const char *open_path = NULL, *shot = NULL, *save_path = NULL, *exit_save = NULL, *export_cli = NULL;
     double run_seconds = 0;                           /* test: exit after this many seconds (idle logic stays active) */
     int preselect = -1;                               /* test: start with this element selected (for screenshots) */
@@ -15928,6 +16141,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--zoom") && a + 1 < argc) bench_zoom = (float)atof(argv[++a]);
+        else if (open_path) { if (n_extra < MAX_TABS) extra_paths[n_extra++] = argv[a]; }      /* more files: one tab each */
         else open_path = argv[a];
     }
 
@@ -15960,6 +16174,13 @@ int main(int argc, char **argv)
         strcpy(cur_path, "");
         cam.x = 0; cam.y = -(float)TB_H; cam.zoom = 1;
         undo_reset();
+    }
+
+    if (open_path && n_extra) {
+        int xi;
+        win_w = W; win_h = H;
+        for (xi = 0; xi < n_extra; xi++) if (!doc_open(extra_paths[xi])) fprintf(stderr, "cannot open %s\n", extra_paths[xi]);
+        tab_switch(0);
     }
 
     if (bench && bench_zoom > 0) autofit = false;   /* keep the requested zoom across window resizes */
@@ -16024,13 +16245,14 @@ int main(int argc, char **argv)
         }
         if (IsFileDropped()) {
             FilePathList fl = LoadDroppedFiles();
-            if (fl.count > 0 && !modal) request_action(AFTER_OPEN_PATH, fl.paths[0]);   /* asks about unsaved changes first */
+            if (!modal) { unsigned fi; for (fi = 0; fi < fl.count; fi++) request_action(AFTER_OPEN_PATH, fl.paths[fi]); }   /* each file gets its own tab */
             UnloadDroppedFiles(fl);
             dirty = true;
         }
 
         while (GetKeyPressed() != 0) stat_keys++;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) stat_clicks++;
+        if (!modal && !file_menu_open) tabs_input(W);
         in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W);
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
@@ -16074,6 +16296,11 @@ int main(int argc, char **argv)
         if (ctrl && IsKeyPressed(key_for('s'))) { if (shift) dlg_open(DLG_SAVE, AFTER_NONE, NULL); else save_cmd(ui_now); }
         if (ctrl && IsKeyPressed(key_for('n'))) request_action(AFTER_NEW, NULL);
         if (ctrl && IsKeyPressed(key_for('o'))) request_action(AFTER_OPEN_DIALOG, NULL);
+        if (ctrl && IsKeyPressed(key_for('w'))) request_action(AFTER_CLOSE_TAB, NULL);
+        if (ctrl && ntabs > 1 && (IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_PAGE_UP) || IsKeyPressed(KEY_PAGE_DOWN))) {
+            bool back = IsKeyPressed(KEY_PAGE_UP) || (IsKeyPressed(KEY_TAB) && shift);
+            tab_switch((cur_tab + (back ? ntabs - 1 : 1)) % ntabs); sc = sel_count();
+        }
         if (IsKeyPressed(KEY_ESCAPE)) {
             if (ed_focus) ed_focus = false; else { sel_clear(); dirty = true; }
         }
@@ -16306,8 +16533,8 @@ int main(int argc, char **argv)
         if (modal) GuiLock(); else GuiUnlock();                       /* raygui widgets below a dialog must not react */
         draw_panel(W, H);
         draw_palette(W, H);
-        DrawRectangle(0, 0, W, TB_H, (Color){ 235, 235, 235, 255 });
-        DrawLine(0, TB_H, W, TB_H, (Color){ 200, 200, 200, 255 });
+        DrawRectangle(0, 0, W, TOOL_H, (Color){ 235, 235, 235, 255 });
+        tabs_draw(W);
         if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) file_menu_open = !file_menu_open;
         if (GuiButton((Rectangle){ 70, 7, 66, 30 }, "Class")) { ed_pos = 0; ed_focus = true; new_element(W, H, 0); title_dirty = true; }
         if (GuiButton((Rectangle){ 140, 7, 62, 30 }, "Note")) { ed_pos = 0; ed_focus = true; new_element(W, H, 1); title_dirty = true; }

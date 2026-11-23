@@ -465,3 +465,20 @@ Findings to record in this document: layer/z-order (first file element on top, `
 
 ### 9.4 Suggested order
 Right-click layer menu (small, requested) -> arrow end texts / `cbase` (fidelity) -> text selection -> palettes -> SVG -> cross-platform verification.
+
+## 10. Tabs: several diagrams at once (2026-11-23)
+
+Like UMLet, every open diagram has a tab; a tab whose diagram differs from its file shows ` *` after the name ("untitled" until saved).
+
+- **Design:** the diagram being edited still lives in the ordinary globals (`E`, `cam`, undo history, path, modified flag, ...), so none of
+  the editing code changed. `tabs[]` (struct `Doc`) holds the other diagrams; `tab_switch()` stashes the globals into the leaving tab and
+  loads the entering one (pointer swaps). Each tab has its own undo history, zoom/scroll and selection.
+- **Layout:** `TB_H` is now toolbar (`TOOL_H` 44) + tab bar (`TAB_H` 28). Tabs are 60..220 px wide, squeezed evenly when they do not fit, long
+  names are shortened; `x` closes, `+` adds an empty diagram, middle click closes.
+- **Behaviour:** File > New and Open always use a NEW tab, so they ask nothing (opening replaces an untouched empty "untitled" tab; opening
+  a file that is already open shows its tab; a file that cannot be read leaves everything as it was). Closing a modified tab asks
+  Save / Discard / Cancel. Quitting asks about every modified tab in turn (Discard closes that tab, Cancel stops the quit). Dropping
+  several files opens one tab each; extra command-line files do too. Max 16 tabs.
+- **Keys:** Ctrl+W close tab, Ctrl+Tab / Ctrl+PageDown next, Ctrl+Shift+Tab / Ctrl+PageUp previous.
+- **Tests:** selftest covers tab state isolation, labels, close/quit flows; `tools/test_files_ui.py` has 11 tab scenarios (window-only events).
+- **Not done:** reordering tabs by dragging; remembering open tabs between runs; a tab context menu.
