@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1"><zoom_level>10</zoom_level>
+<element><id>Relation</id><coordinates><x>40</x><y>40</y><w>320</w><h>20</h></coordinates><panel_attributes>lt=&lt;-&gt;
+m1=1..*
+m2=0..1
+middle text</panel_attributes><additional_attributes>10;10;300;10</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>40</x><y>130</y><w>320</w><h>20</h></coordinates><panel_attributes>lt=&lt;-&gt;
+m1=1..*
+m1pos=0,25
+m2=0..1
+m2pos=0,25
+middle text
+cpos=0,-25</panel_attributes><additional_attributes>10;10;300;10</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>40</x><y>220</y><w>320</w><h>20</h></coordinates><panel_attributes>lt=&lt;-&gt;
+r1=owner
+r1pos=15,-10
+r2=items
+r2pos=-15,-10
+middle text
+cbase=d</panel_attributes><additional_attributes>10;10;300;10</additional_attributes></element>
+</diagram>

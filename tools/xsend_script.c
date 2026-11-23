@@ -141,7 +141,8 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "type")) {
             char *t = strtok(NULL, "\r\n"); char nm[8]; for (; t && *t; t++) {
-                if (*t == '.') strcpy(nm, "period"); else if (*t == ' ') strcpy(nm, "space"); else { nm[0] = *t; nm[1] = 0; }
+                if (*t == '.') strcpy(nm, "period"); else if (*t == ' ') strcpy(nm, "space"); else if (*t == '=') { key("equal", 0, 1); continue; }    /* Shift+0 on a German layout */ else if (*t == ',') strcpy(nm, "comma");
+                else if (*t == '-') strcpy(nm, "minus"); else if (*t == '~') strcpy(nm, "Return"); else { nm[0] = *t; nm[1] = 0; }       /* '~' = Enter */
                 key(nm, 0, 0);
             }
         }
