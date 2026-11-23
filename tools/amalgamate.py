@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Generate a single-file raylib amalgamation (RGFW desktop backend).
+
+Usage: amalgamate.py <raylib-src-dir> <raygui-src-dir> <out-dir>
+
+Outputs in <out-dir>:
+  raylib_amalgam.h   public API (raylib.h)
+  raylib_amalgam.c   rcore + rshapes + rtextures + rtext + rlgl + RGFW + stb_*
+                     with every local #include "..." inlined exactly once
+  raygui.h           raygui, only its raylib.h include is redirected
+
+Method: recursive textual inlining. A file is inlined at its first
+#include only, so e.g. RLGL_IMPLEMENTATION (defined before the first
+include of rlgl.h in rcore.c) is honoured and later includes of the same
+header add nothing. Platform backends other than RGFW are skipped, as are
+the audio and models modules.
+"""
+import os
+import re
+import shutil
+import sys
+
+INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
+
+# Modules we compile, in order.
+MODULES = ["rcore.c", "rshapes.c", "rtextures.c", "rtext.c"]
+
+# Includes that are never inlined (dead branches or dropped modules).
+SKIP_PREFIXES = (
+    "platforms/rcore_android.c",
+    "platforms/rcore_desktop_glfw.c",
+    "platforms/rcore_desktop_sdl.c",
+    "platforms/rcore_desktop_win32.c",
+    "platforms/rcore_drm.c",
+    "platforms/rcore_memory.c",
+    "platforms/rcore_web.c",
+    "platforms/rcore_web_emscripten.c",
+    "platforms/rcore_template.c",
+    "external/glad_gles2.h",
+    "external/rlsw.h",
+    "pico/",
+)
+
+# Headers that cannot be inlined textually, replaced by a minimal substitute.
+# stb_image_resize2.h #includes itself ~8 times with different macros (template
+# trick), which text inlining cannot reproduce. raylib only uses
+# stbir_resize_uint8_linear() in ImageResize(); we supply a plain bilinear one
+# (no area-averaging, so heavy downscaling aliases).
+REPLACEMENTS = {
+    "external/stb_image_resize2.h": r'''
+/* amalgam: minimal replacement for stb_image_resize2.h */
+typedef int stbir_pixel_layout; /* 1..4 = number of channels, as used by raylib */
+static unsigned char *stbir_resize_uint8_linear(const unsigned char *in, int iw, int ih, int istride,
+                                                unsigned char *out, int ow, int oh, int ostride,
+                                                stbir_pixel_layout ch)
+{
+    int x, y, c;
+    if (istride <= 0) istride = iw*ch;
+    if (ostride <= 0) ostride = ow*ch;
+    for (y = 0; y < oh; y++) {
+        float fy = (oh > 1) ? (y*(float)(ih - 1))/(float)(oh - 1) : 0.0f;
+        int y0 = (int)fy, y1 = (y0 + 1 < ih) ? y0 + 1 : y0;
+        float ty = fy - (float)y0;
+        for (x = 0; x < ow; x++) {
+            float fx = (ow > 1) ? (x*(float)(iw - 1))/(float)(ow - 1) : 0.0f;
+            int x0 = (int)fx, x1 = (x0 + 1 < iw) ? x0 + 1 : x0;
+            float tx = fx - (float)x0;
+            for (c = 0; c < ch; c++) {
+                float a = in[y0*istride + x0*ch + c]*(1.0f - tx) + in[y0*istride + x1*ch + c]*tx;
+                float b = in[y1*istride + x0*ch + c]*(1.0f - tx) + in[y1*istride + x1*ch + c]*tx;
+                out[y*ostride + x*ch + c] = (unsigned char)(a*(1.0f - ty) + b*ty + 0.5f);
+            }
+        }
+    }
+    return out;
+}
+''',
+}
+
+# Exact-text patches applied to the final amalgam; each must match exactly once.
+PATCHES = [
+    # Directional resize cursors (see the comment in the replacement text).
+    ('// Register all input events\nvoid PollInputEvents(void)\n{',
+     '// [amalgam patch] Set one of RGFW\'s own standard cursors by RGFW number. raylib\'s MOUSE_CURSOR_* enum has no directional\n// corner cursors, and its diagonal resize cursors map (on X11) to the single-arrow "top_left_corner"/"top_right_corner",\n// which point UP at the bottom corners. The checks make the build fail if RGFW ever renumbers its cursors.\nvoid amalgam_SetMouseCursorRGFW(int icon);\nvoid amalgam_SetMouseCursorRGFW(int icon)\n{\n    if (icon >= 0 && icon < (int)RGFW_mouseIconCount) RGFW_window_setMouseStandard(platform.window, (RGFW_mouseIcon)icon);\n}\ntypedef char amalgam_check_cursor_nw[(RGFW_mouseResizeNW == 9) ? 1 : -1];\ntypedef char amalgam_check_cursor_ne[(RGFW_mouseResizeNE == 11) ? 1 : -1];\ntypedef char amalgam_check_cursor_se[(RGFW_mouseResizeSE == 13) ? 1 : -1];\ntypedef char amalgam_check_cursor_sw[(RGFW_mouseResizeSW == 15) ? 1 : -1];\n\n// Register all input events\nvoid PollInputEvents(void)\n{'),
+    # raylib's RGFW backend only polls events (EnableEventWaiting is not implemented). Add a blocking wait so
+    # applications can sleep until input arrives instead of redrawing at 60 Hz while idle.
+    ('// Register all input events\nvoid PollInputEvents(void)\n{',
+     "// [amalgam patch] Block until a window/input event arrives or `seconds` have passed (idle CPU saving; the stock\n// backend only polls).  RGFW's macOS wait passes milliseconds to a seconds-based API, so only X11/Wayland/Windows use it;\n// elsewhere just sleep a little.\nvoid amalgam_WaitForEvents(double seconds);\nvoid amalgam_WaitForEvents(double seconds)\n{\n    if (seconds < 0.0) seconds = 0.0;\n#if defined(RGFW_X11) || defined(RGFW_WAYLAND) || defined(_WIN32)\n    RGFW_waitForEvent((i32)(seconds*1000.0 + 0.5));\n#else\n    WaitTime(seconds < 0.05 ? seconds : 0.05);\n#endif\n}\n\n// Register all input events\nvoid PollInputEvents(void)\n{"),
+    # raylib's RGFW backend resets keyRepeatInFrame[] every poll but never sets it (GLFW/SDL/Win32 do), so
+    # IsKeyPressedRepeat() never fires and held keys do not repeat in applications that rely on it.
+    ('        CORE.Input.Keyboard.currentKeyState[key] = 1;\n\n        if ((key == CORE.Input.Keyboard.exitKey) && !e->repeat) RGFW_window_setShouldClose(platform.window, true);',
+     '        // [amalgam patch] this backend never recorded key repeats, so IsKeyPressedRepeat() was always false\n        // (held Backspace/Delete/arrows acted like a single press). RGFW reports the repeat flag; a press for a\n        // key that is already down is a repeat as well (servers with detectable auto-repeat send no release).\n        if (e->repeat || (CORE.Input.Keyboard.currentKeyState[key] == 1)) CORE.Input.Keyboard.keyRepeatInFrame[key] = 1;\n\n        CORE.Input.Keyboard.currentKeyState[key] = 1;\n\n        if ((key == CORE.Input.Keyboard.exitKey) && !e->repeat) RGFW_window_setShouldClose(platform.window, true);'),
+    # raylib's RGFW backend does not implement GetKeyName() (logs "unsupported", returns ""), although RGFW can
+    # tell which character a physical key produces on the current keyboard layout (RGFW_physicalToMappedKey).
+    # Implement it, so applications can bind shortcuts to the LETTER on the key cap (Ctrl+Z on QWERTZ/AZERTY).
+    ("""// Get physical key name
+const char *GetKeyName(int key)
+{
+    TRACELOG(LOG_WARNING, "GetKeyName() unsupported on target platform");
+
+    return "";
+}""",
+     """// Get the character a physical (QWERTY-position) key produces on the current keyboard layout,
+// e.g. "z" for KEY_Y on a QWERTZ keyboard; "" if it is not a printable ASCII character  [amalgam patch]
+const char *GetKeyName(int key)
+{
+    static char name[8];
+    unsigned i, n = (unsigned)(sizeof(RGFW_keyConvertTable)/sizeof(unsigned short));
+    name[0] = '\\0';
+    for (i = 0; i < n; i++) {
+        if (RGFW_keyConvertTable[i] == key) {
+            unsigned c = (unsigned)RGFW_physicalToMappedKey((RGFW_key)i);
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (c >= 32 && c < 127) { name[0] = (char)c; name[1] = '\\0'; }
+            break;
+        }
+    }
+    return name;
+}"""),
+    # minigamepad (bundled with RGFW) bug: mg_gamepad_release() moves the node to
+    # the free list and zeroes/relinks it, so `cur = cur->prev` afterwards walks the
+    # free list and never terminates. Seen as CloseWindow() hanging at 100% CPU
+    # when a /dev/input device is detected as a gamepad. Save `prev` first.
+    ("""    for (cur = gamepads->list.cur; cur != NULL; cur = cur->prev) {
+        mg_gamepad_release(gamepads, cur);
+    }""",
+     """    for (cur = gamepads->list.cur; cur != NULL; ) {
+        mg_gamepad* amalgam_prev = cur->prev; /* amalgam patch: read before release */
+        mg_gamepad_release(gamepads, cur);
+        cur = amalgam_prev;
+    }"""),
+]
+
+# --- X11 text input in windows WITHOUT an input-method context (typical on Xwayland) ---------------------------
+# RGFW's fallback used XKB levels 0/1 only: AltGr characters (e.g. '{' on a Swiss keyboard) were impossible and dead
+# keys (^ + a -> a-circumflex) did not work.  The replacement (full key state + dead-key composition) lives in
+# tools/x11_keychar.inc, generated by tools/make_x11_keychar.py, and is spliced in before RGFW_physicalToMappedKey.
+_RGFW_FALLBACK_OLD = '\t\t\t} else {\n\t\t\t\tWindow root = DefaultRootWindow(_RGFW->display);\n\t\t\t\tWindow ret_root, ret_child;\n\t\t\t\tint root_x, root_y, win_x, win_y;\n\t\t\t\tunsigned int mask;\n\t\t\t\tXQueryPointer(_RGFW->display, root, &ret_root, &ret_child, &root_x, &root_y, &win_x, &win_y, &mask);\n\t\t\t\tKeySym sym = (KeySym)XkbKeycodeToKeysym(_RGFW->display, (KeyCode)E.xkey.keycode, 0, (KeyCode)mask & ShiftMask ? 1 : 0);\n\n\t\t\t\tif ((mask & LockMask) && sym >= XK_a && sym <= XK_z)\n\t\t\t\t\tsym = (mask & ShiftMask) ? sym + 32 : sym - 32;\n\t\t\t\tif ((u8)sym != (u32)sym)\n\t\t\t\t\tsym = 0;\n\n\t\t\t\tRGFW_keyCharCallback(win, (u8)sym);\n\t\t\t}\n'
+_RGFW_FALLBACK_NEW = (
+    "\t\t\t} else {\n"
+    "\t\t\t\t/* [amalgam patch] no input-method context: full XKB state + dead keys (see x11_keychar.inc) */\n"
+    "\t\t\t\tu32 cps[2];\n"
+    "\t\t\t\tint ncp = amalgam_x11_keychars(_RGFW->display, (int)E.xkey.keycode, (unsigned)E.xkey.state, cps);\n"
+    "\t\t\t\tfor (int ci = 0; ci < ncp; ci++) RGFW_keyCharCallback(win, cps[ci]);\n"
+    "\t\t\t}\n")
+_RGFW_ANCHOR = "RGFW_key RGFW_FUNC(RGFW_physicalToMappedKey) (RGFW_key key) {\n    KeyCode keycode = (KeyCode)RGFW_rgfwToApiKey(key);"
+
+def _x11_keychar_patches():
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "x11_keychar.inc"), encoding="utf-8") as f:
+        helper = f.read()
+    return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
+
+PATCHES += _x11_keychar_patches()
+
+PROLOGUE = r'''/* raylib_amalgam.c -- generated by tools/amalgamate.py. DO NOT EDIT.
+ * raylib {version} (zlib/libpng license, see raylib LICENSE) with the RGFW
+ * desktop backend; audio and models modules removed.
+ *
+ * Link:  Linux   -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
+ *        Windows -lgdi32 -lwinmm -lopengl32
+ *        macOS   -framework Cocoa -framework OpenGL -framework IOKit -framework CoreVideo
+ */
+#ifndef RAYLIB_AMALGAM_C
+#define RAYLIB_AMALGAM_C
+
+#ifndef PLATFORM_DESKTOP_RGFW
+#define PLATFORM_DESKTOP_RGFW
+#endif
+#ifndef GRAPHICS_API_OPENGL_33
+#define GRAPHICS_API_OPENGL_33
+#endif
+#if defined(__linux__) || defined(__unix__)
+  #if !defined(__APPLE__)
+    #ifndef RGFW_X11
+    #define RGFW_X11
+    #endif
+    #ifndef RGFW_UNIX
+    #define RGFW_UNIX
+    #endif
+  #endif
+#endif
+#ifndef SUPPORT_MODULE_RMODELS
+#define SUPPORT_MODULE_RMODELS 0
+#endif
+#ifndef SUPPORT_MODULE_RAUDIO
+#define SUPPORT_MODULE_RAUDIO 0
+#endif
+
+#include "raylib_amalgam.h"
+
+'''
+
+
+def scan_comment_state(line, in_comment):
+    """Return whether we are inside a /* */ comment after this line."""
+    i, n = 0, len(line)
+    while i < n:
+        if in_comment:
+            j = line.find("*/", i)
+            if j < 0:
+                return True
+            in_comment, i = False, j + 2
+        else:
+            two = line[i:i + 2]
+            if two == "//":
+                return False
+            if two == "/*":
+                in_comment, i = True, i + 2
+            elif line[i] in "\"'":
+                q = line[i]
+                i += 1
+                while i < n and line[i] != q:
+                    i += 2 if line[i] == "\\" else 1
+                i += 1
+            else:
+                i += 1
+    return in_comment
+
+
+class Amalgamator:
+    def __init__(self, src):
+        self.src = os.path.abspath(src)
+        self.done = set()
+        # raylib.h is provided by raylib_amalgam.h
+        self.done.add(os.path.join(self.src, "raylib.h"))
+        self.skipped = []
+
+    def inline(self, path, out):
+        path = os.path.normpath(path)
+        self.done.add(path)
+        rel = os.path.relpath(path, self.src)
+        out.append("\n/* ---- begin %s ---- */\n" % rel)
+        with open(path, encoding="utf-8", errors="replace") as f:
+            in_comment = False
+            for line in f:
+                was_comment = in_comment
+                in_comment = scan_comment_state(line, in_comment)
+                m = None if was_comment else INCLUDE_RE.match(line)
+                if not m:
+                    out.append(line)
+                    continue
+                inc = m.group(1)
+                cand = os.path.normpath(os.path.join(os.path.dirname(path), inc))
+                if not os.path.exists(cand):
+                    cand = os.path.normpath(os.path.join(self.src, inc))
+                if not os.path.exists(cand):
+                    out.append(line)  # not ours (system/other) -- keep as is
+                    continue
+                relinc = os.path.relpath(cand, self.src).replace(os.sep, "/")
+                if relinc.startswith(SKIP_PREFIXES):
+                    self.skipped.append(relinc)
+                    out.append("/* amalgam: skipped #include \"%s\" */\n" % relinc)
+                    continue
+                if relinc in REPLACEMENTS:
+                    if cand not in self.done:
+                        self.done.add(cand)
+                        out.append(REPLACEMENTS[relinc])
+                    continue
+                if cand in self.done:
+                    out.append("/* amalgam: already inlined \"%s\" */\n" % relinc)
+                    continue
+                # keep the surrounding #if context; inline in place
+                self.inline(cand, out)
+        out.append("\n/* ---- end %s ---- */\n" % rel)
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    src, gui, dst = sys.argv[1:]
+    os.makedirs(dst, exist_ok=True)
+
+    version = "?"
+    with open(os.path.join(src, "raylib.h"), encoding="utf-8") as f:
+        text = f.read()
+    maj, mnr, pat = (re.search(r"#define RAYLIB_VERSION_%s\s+(\d+)" % k, text).group(1)
+                     for k in ("MAJOR", "MINOR", "PATCH"))
+    version = "%s.%s.%s" % (maj, mnr, pat)
+
+    with open(os.path.join(dst, "raylib_amalgam.h"), "w", encoding="utf-8") as f:
+        f.write("/* raylib_amalgam.h -- raylib %s public API, generated by tools/amalgamate.py */\n" % version)
+        f.write(text)
+
+    am = Amalgamator(src)
+    out = [PROLOGUE.replace("{version}", version)]
+    for mod in MODULES:
+        # modules include rlgl.h/raymath.h; the first include wins, so
+        # RLGL_IMPLEMENTATION / RAYMATH_IMPLEMENTATION in rcore.c are honoured.
+        am.inline(os.path.join(src, mod), out)
+    out.append("\n#endif /* RAYLIB_AMALGAM_C */\n")
+    body = "".join(out)
+    for old, new in PATCHES:
+        if body.count(old) != 1:
+            sys.exit("patch does not match exactly once (raylib changed?):\n" + old)
+        body = body.replace(old, new)
+    with open(os.path.join(dst, "raylib_amalgam.c"), "w", encoding="utf-8") as f:
+        f.write(body)
+
+    with open(os.path.join(gui, "src", "raygui.h"), encoding="utf-8") as f:
+        gtext = f.read()
+    assert '#include "raylib.h"' in gtext
+    gtext = gtext.replace('#include "raylib.h"', '#include "raylib_amalgam.h"')
+    with open(os.path.join(dst, "raygui.h"), "w", encoding="utf-8") as f:
+        f.write(gtext)
+    n = sum(1 for _ in open(os.path.join(dst, "raylib_amalgam.c"), encoding="utf-8"))
+    print("raylib %s: wrote %s (%d lines)" % (version, dst, n))
+    print("skipped includes:", sorted(set(am.skipped)))
+
+
+if __name__ == "__main__":
+    main()

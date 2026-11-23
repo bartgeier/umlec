@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""End-to-end tests of the file dialogs, prompts and the File menu.
+Drives ./umlet with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c) - the real keyboard, pointer and other
+windows are never touched.  Needs an X11 display (Xwayland is fine).  Run from the project root:
+    python3 tools/test_files_ui.py [scenario ...]
+"""
+import os, re, shutil, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UMLET = os.path.join(ROOT, "umlet")
+SCR = os.environ.get("SCRATCH") or tempfile.mkdtemp(prefix="umlet_ui_")
+HELPER = os.path.join(SCR, "xsend_script")
+
+def doc(*texts):
+    els = "".join('<element><id>UMLClass</id><coordinates><x>%d</x><y>0</y><w>100</w><h>50</h></coordinates>'
+                  '<panel_attributes>%s</panel_attributes><additional_attributes/></element>' % (i*150, t) for i, t in enumerate(texts))
+    return '<?xml version="1.0"?><diagram program="umlet" version="15.1"><zoom_level>10</zoom_level>%s</diagram>' % els
+
+def texts(path):
+    if not os.path.exists(path): return None
+    return re.findall(r"<panel_attributes>(.*?)</panel_attributes>", open(path, encoding="utf-8").read(), re.S)
+
+def run(name, files, app_args, script, check, timeout=60):
+    tmp = os.path.join(SCR, name); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+    for fn, content in files.items():
+        os.makedirs(os.path.dirname(os.path.join(tmp, fn)), exist_ok=True)
+        open(os.path.join(tmp, fn), "w").write(content)
+    out = os.path.join(tmp, "out.uxf")
+    sc = os.path.join(tmp, "script.txt")
+    lines = ["cwd " + tmp, "app " + app_args.replace("OUT", out).replace("TMP", tmp), "wait 900"] + script
+    open(sc, "w").write("\n".join(lines) + "\n")
+    t = time.time()
+    env = dict(os.environ, UMLET=UMLET)
+    r = subprocess.run([HELPER, sc], capture_output=True, text=True, timeout=timeout, env=env, cwd=ROOT)
+    took = time.time() - t
+    ok, why = check(tmp, out, took)
+    print("%-26s %s%s" % (name, "ok" if ok else "FAIL", "" if ok else "  -> " + why + (("  [helper: " + r.stderr.strip() + "]") if r.stderr.strip() else "")))
+    return ok
+
+FR = "--frames 520 --exit-save OUT"
+SAMPLE4 = 4          # the built-in sample diagram has 4 elements
+scenarios = {
+ "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
+     lambda tmp, out, t: (len(texts(os.path.join(tmp, "mytest.uxf")) or []) == SAMPLE4 and len(texts(out) or []) == SAMPLE4, "mytest.uxf missing or wrong: %s" % texts(os.path.join(tmp, "mytest.uxf")))),
+ "open_double_click": lambda: run("open_double_click", {"one.uxf": doc("One"), "two.uxf": doc("Two", "Two2")}, FR, ["key o ctrl", "wait 600", "dbl row 2", "wait 900"],
+     lambda tmp, out, t: (texts(out) == ["Two", "Two2"], "exit-save has %s" % texts(out))),
+ "open_typed_name": lambda: run("open_typed_name", {"one.uxf": doc("One"), "two.uxf": doc("Two", "Two2")}, FR, ["key o ctrl", "wait 600", "dlg name", "type one", "key Return", "wait 900"],
+     lambda tmp, out, t: (texts(out) == ["One"], "exit-save has %s" % texts(out))),
+ "new_cancel_keeps_doc": lambda: run("new_cancel_keeps_doc", {}, FR + " --modify", ["key n ctrl", "wait 500", "key Escape", "wait 500"],
+     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4, "exit-save has %s" % texts(out))),
+ "new_discard_clears": lambda: run("new_discard_clears", {}, FR + " --modify", ["key n ctrl", "wait 500", "msg second", "wait 700"],
+     lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
+ "new_unmodified_no_prompt": lambda: run("new_unmodified_no_prompt", {}, FR, ["key n ctrl", "wait 700"],
+     lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
+ "open_save_then_open": lambda: run("open_save_then_open", {"one.uxf": doc("One"), "two.uxf": doc("Two", "Two2")}, "TMP/one.uxf " + FR + " --modify",
+     ["key o ctrl", "wait 600", "dbl row 2", "wait 600", "msg first", "wait 900"],
+     lambda tmp, out, t: (texts(out) == ["Two", "Two2"] and texts(os.path.join(tmp, "one.uxf")) == ["One"], "out=%s one=%s" % (texts(out), texts(os.path.join(tmp, "one.uxf"))))),
+ "overwrite_cancel_then_replace": lambda: run("overwrite_cancel_then_replace", {"exists.uxf": doc("old")}, FR,
+     ["key s ctrl", "wait 600", "dlg name", "type exists", "key Return", "wait 600", "msg cancel two", "wait 500",
+      "key Return", "wait 600", "msg first two", "wait 900"],
+     lambda tmp, out, t: (len(texts(os.path.join(tmp, "exists.uxf")) or []) == SAMPLE4, "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf")))),
+ "overwrite_cancel_keeps_file": lambda: run("overwrite_cancel_keeps_file", {"exists.uxf": doc("old")}, FR,
+     ["key s ctrl", "wait 600", "dlg name", "type exists", "key Return", "wait 600", "msg cancel two", "wait 600"],
+     lambda tmp, out, t: (texts(os.path.join(tmp, "exists.uxf")) == ["old"], "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf")))),
+ "close_unsaved_save_quits": lambda: run("close_unsaved_save_quits", {}, "--frames 3000 --modify", ["close", "wait 700", "msg first", "wait 700", "key Return", "wait 900"],
+     lambda tmp, out, t: (len(texts(os.path.join(tmp, "diagram.uxf")) or []) == SAMPLE4 and t < 25, "diagram.uxf=%s, ran %.1f s" % (texts(os.path.join(tmp, "diagram.uxf")), t))),
+ "close_unsaved_discard_quits": lambda: run("close_unsaved_discard_quits", {}, "--frames 3000 --modify", ["close", "wait 700", "msg second", "wait 700"],
+     lambda tmp, out, t: (t < 25 and not os.path.exists(os.path.join(tmp, "diagram.uxf")), "ran %.1f s, diagram.uxf exists=%s" % (t, os.path.exists(os.path.join(tmp, "diagram.uxf"))))),
+ "close_unsaved_cancel_stays": lambda: run("close_unsaved_cancel_stays", {}, "--frames 450 --modify --exit-save OUT", ["close", "wait 700", "msg cancel", "wait 500"],
+     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4 and t > 6, "ran %.1f s (should keep running to its frame limit), out=%s" % (t, texts(out)))),
+ "menu_new": lambda: run("menu_new", {}, FR, ["menu 0", "wait 800"],
+     lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
+ "dialog_folder_navigation": lambda: run("dialog_folder_navigation", {"top.uxf": doc("Top"), "sub/inner.uxf": doc("Inner")}, FR,
+     ["key o ctrl", "wait 600", "dbl row 1", "wait 500", "dbl row 1", "wait 900"],            # rows: "..", "sub/", "top.uxf" -> enter sub, open inner.uxf
+     lambda tmp, out, t: (texts(out) == ["Inner"], "exit-save has %s" % texts(out))),
+}
+
+if __name__ == "__main__":
+    os.makedirs(SCR, exist_ok=True)
+    subprocess.run(["gcc", "-O2", os.path.join(ROOT, "tools", "xsend_script.c"), "-o", HELPER, "-lX11"], check=True)
+    # sub-folder needs to exist for the navigation scenario (files dict can't create folders): handled by run()
+    names = sys.argv[1:] or list(scenarios)
+    res = []
+    for n in names:
+        d = os.path.join(SCR, n)
+        if n == "dialog_folder_navigation":
+            pass
+        res.append(scenarios[n]())
+    print("passed %d of %d" % (sum(res), len(res)))
+    sys.exit(0 if all(res) else 1)

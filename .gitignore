@@ -1,0 +1,14 @@
+# build output
+*.o
+/umlet
+/hello
+# generated
+/amalgam/
+/bench/
+/shots/
+# fetched sources (re-fetch: see DESIGN.md)
+/third_party/
+# single-file distribution: dist/umlet.c IS tracked (it is what you hand to others); only its build output is ignored
+/dist/umlet_single
+/dist/umlet
+/dist/umlet.exe

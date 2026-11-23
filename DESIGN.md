@@ -1,0 +1,467 @@
+# cUmlet — Design Document
+
+Status: draft, 2026-11-22
+
+## 1. Goal
+
+A lightweight, native re-implementation of [UMLet](https://www.umlet.com/) in C.
+
+Motivation: UMLet is written in Java and needs a JRE, which uses a lot of memory
+for a simple diagram editor. The target is a small native binary for Linux
+(Omarchy), Windows and macOS, with a memory footprint of roughly 20-50 MB.
+
+## 2. Decisions
+
+| # | Decision | Rationale |
+|---|----------|-----------|
+| D1 | Language: **C99** for all application code | raylib and raygui are C99; widest compiler support (gcc, clang, tcc, MSVC 2013+). |
+| D2 | GUI/rendering: **raylib** + **raygui** | Built-in 2D drawing, text, Camera2D, input, PNG export. Much faster to build than a sokol + stb stack. |
+| D3 | **Amalgamate raylib first** into `raylib_amalgam.c/.h`, using the **RGFW** backend (pending test build) | Close to "one file, any OS". Drops `raudio` and `rmodels`. RGFW avoids the Objective-C requirement of GLFW on macOS. |
+| D4 | Application code in a single `umlet.c` that `#include`s the amalgam | Build stays `cc umlet.c -o umlet <system libs>`. |
+| D5 | Native file format: UMLet `.uxf` (XML) | Compatibility with existing UMLet diagrams. |
+| D6 | MVP first, parity is a non-goal | Full UMLet markup, custom Java elements and PDF export are out of scope. |
+
+Rejected alternative: sokol_app/sokol_gfx + stb_truetype. Truly single-file and
+smaller, but needs a hand-written 2D and text layer. Can be revisited later because
+the drawing layer is kept thin.
+
+## 3. Language standard
+
+- Application code: `-std=c99 -Wall -Wextra -pedantic`.
+- Allowed: designated initializers, compound literals, `<stdint.h>`, `<stdbool.h>`.
+- Avoided: C11/C17/C23-only features, GNU extensions (`typeof`, statement
+  expressions) unless wrapped in macros, variable-length arrays (MSVC lacks them).
+- The raylib amalgam may need `-std=gnu99` on Linux for POSIX feature macros.
+  If so, isolate that to the amalgam translation unit; do not loosen the rest.
+
+## 4. raylib amalgamation
+
+### 4.0 Findings from fetching sources (2026-11-22)
+
+- raylib: master `f5994221`, version **6.5.0**, in `third_party/raylib-src`.
+- raygui: master `2a3c4790`, single header (`raygui.h`, ~6.5k lines), in `third_party/raygui-src`.
+- raylib 6.5 has no `utils.c`; it has four desktop backends: GLFW, SDL, **RGFW**, native **Win32**.
+- GLFW needs Objective-C `.m` files on macOS (`cocoa_*.m`) -> cannot be pure C.
+- **RGFW** (`src/external/RGFW/RGFW.h`, one 16k-line header) drives macOS through the
+  Objective-C runtime (`objc_msgSend`) from plain C, so it needs no `.m` file and
+  no `-x objective-c`. It also supports X11 and Wayland on Linux and Win32 on Windows.
+- Candidate amalgam backend: **RGFW on all desktops** (to be verified by a test build).
+  Fallback: native Win32 backend on Windows, GLFW only if RGFW fails.
+- Dropped modules: `raudio`, `rmodels` (and their deps miniaudio, dr_*, tinyobj, cgltf, ...).
+
+Sources to merge: `rcore.c` (which includes its platform backend), `rshapes.c`,
+`rtextures.c`, `rtext.c`, `utils.c`, `rglfw.c` (already a unity build of GLFW).
+
+Known problems:
+- **macOS**: avoided by choosing RGFW (GLFW's Cocoa backend would need Objective-C).
+- **Static name/macro collisions** between modules must be found and renamed.
+- **Platform selection** via `#ifdef _WIN32 / __APPLE__ / __linux__`.
+- **System libraries remain external**:
+  - Linux: `-lGL -lX11` (plus Wayland libs if enabled), `-lm -lpthread -ldl`
+  - Windows: `-lgdi32 -lwinmm`
+  - macOS: `-framework Cocoa -framework OpenGL -framework IOKit`
+- Expected size: roughly 40-60k lines.
+
+Tooling: `amalgamate.sh` (or Python) generates the amalgam from a raylib source
+checkout. The checkout is downloaded into its own directory and treated as untrusted
+data; scripts live elsewhere.
+
+### 4.1 Amalgamation results (2026-11-22, Linux only)
+
+- `tools/amalgamate.py <raylib-src> <raygui-src> amalgam` generates `amalgam/raylib_amalgam.{c,h}` + `raygui.h` (~84.6k lines).
+- Builds warning-free with `gcc` and `clang`, **even with `-std=c99`** (no `gnu99` needed on Linux).
+- Smoke test `demo/hello.c` (`./build.sh`) opens a window via RGFW/X11, OpenGL 4.6, runs at 60 FPS.
+- Measured memory: ~52 MB RSS for a window + raygui (the 20-50 MB estimate was slightly low).
+- Two upstream workarounds, both applied by the script:
+  - `stb_image_resize2.h` re-includes itself and cannot be inlined -> replaced by a small bilinear `stbir_resize_uint8_linear` (only used by `ImageResize()`).
+  - minigamepad (bundled with RGFW) has an infinite loop in `mg_gamepads_free()` -> `CloseWindow()` hung at 100% CPU. Patched (exact-match assert, fails loudly if raylib changes it). Should be reported upstream.
+- Not yet verified: Windows and macOS builds.
+
+## 5. MVP scope
+
+- Canvas with pan and zoom (`Camera2D`), grid.
+- Elements: class, note, relation (lines with arrowheads).
+- UMLet-style text markup in a properties panel (e.g. `Name`, `--`, fields, `--`, methods).
+- Select, move, resize, delete, multi-select.
+- Load/save `.uxf`.
+- PNG export.
+
+Later: sequence, use case, activity diagrams; SVG export; more markup.
+Non-goals: full UMLet parity, Java custom elements, PDF/EPS export.
+
+## 5.1 Performance requirement
+
+UMLet gets slow with many boxes (user report). cUmlet must stay smooth with
+thousands of elements. Design consequences:
+
+- Elements are plain structs in a contiguous array; no per-element objects or widgets.
+- **Draw culling**: skip elements whose bounds are outside the camera view.
+- **Cache rendered text/layout**: parse markup and measure text only when an element's
+  text changes, never per frame.
+- **Spatial index** (uniform grid) for hit-testing and relation snapping, instead of scanning all elements.
+- **Redraw on demand**: render only when input or state changed (`EnableEventWaiting()`),
+  so an idle diagram costs little (measured ~9% of one core at 60 FPS, mostly the toolbar/panel/palette redrawn every frame; could be cut by caching the UI or lowering the idle frame rate).
+- Batch draw calls (raylib batches shapes automatically; keep draw order texture/state-friendly).
+- Benchmark: a generated test file with 1k / 5k / 20k boxes; target 60 FPS pan/zoom at 5k on this machine.
+
+### 5.2 MVP status (2026-11-22)
+
+`umlet.c` (~1000 lines, C99, `-Wall -Wextra -pedantic` clean) implements:
+- `.uxf` load/save with UMLet's zoom-level rescaling; ids and unknown elements preserved.
+  Verified by round-trip on all 40 `.uxf` files in the UMLet repo (ids, coordinates, text,
+  relation points identical; second save is byte-stable).
+- Elements: class (sections, `--` dividers, `_underline_`), note, use case (ellipse), state
+  (rounded), text, generic rect; relations as polylines with open/hollow/filled arrowheads,
+  diamonds, dashed lines; markup keys `lt bg fg lw halign` (other keys parsed and ignored).
+- Canvas: pan (right/middle drag, Space+drag), zoom to cursor, grid snap, fit view, rubber-band
+  and shift multi-select, move, resize, relation endpoint drag, delete, duplicate, arrow-key nudge.
+- Properties panel with hand-written multi-line editor; toolbar (Class, Note, Relation, Del, Save, Fit);
+  drop a `.uxf` file on the window to open it.
+- Rendering: scene is drawn into a texture only when something changed; idle frames just
+  blit it. Off-screen culling; text skipped below 40% zoom.
+
+Benchmark (`./umlet bench/bN.uxf --bench [--zoom Z]`, whole scene redrawn *every* frame,
+small ~940x500 window, Intel HD 630, no vsync):
+
+| elements | zoom 1.0 | zoom 0.5 | fit (all visible) |
+|---|---|---|---|
+| ~10k (5k classes + relations) | 1.05 ms | 1.5 ms | 2.1 ms |
+| ~40k (20k classes + relations) | 2.1 ms | 2.4 ms | 3.9 ms |
+
+Glued relations (done): UMLet's `.uxf` has no attachment field, so attachment is derived from
+geometry. An endpoint (first/last point) within 5 world units of an element's border counts as attached.
+On move, resize and arrow-key nudge the endpoint is re-placed from its fractional position on the
+element (`glue_build` / `glue_update`); relations that are themselves selected move as a whole and
+are not glued. Covered by `./umlet --selftest` (mutation-checked). The 5-unit tolerance is only
+validated on synthetic data and grid-snapped placement, not on real user diagrams (UMLet's repo has none).
+Not done: endpoints do not snap to a border when dropped near one; ellipse/rounded shapes use their
+bounding rectangle as the border; glue is not shown visually.
+
+Palettes (done): the right panel is split into a palette (dropdown + scrollable 2-column grid of live
+previews) and the Properties editor. Like UMLet: a single click only selects/highlights an item, a double-click places it at the
+view centre, and dragging it onto the canvas places it at the (grid-snapped) drop point (ghost preview).
+On the sheet, double-clicking an element makes a copy of it (of the whole selection if it is part of one). Four original palettes (UML Class, State Machine, Use Case,
+Generic) defined in `palettes_init()`; items are ordinary `Elem` templates, so previews use the normal
+renderer and placing is a deep copy. New shapes: actor stick figure (`UMLActor`) and `UMLSpecialState`
+(`type=initial|final|decision|termination|flow_final`, history drawn as a plain circle).
+Palette items are our own content, compatible with UMLet ids/markup; UMLet's palette files are not used.
+Not done: user-defined palettes / loading palette `.uxf` files, sequence/activity/component palettes
+(need UMLet's `UMLSequenceAllInOne`-style custom elements), palette preview caching (redrawn each frame).
+
+Testing: `./umlet --selftest` (glue + palette logic, no window). `tools/xtest_drive.c` injects real
+pointer events through XTest (build: `gcc tools/xtest_drive.c -o xtest_drive -lX11 -lXtst`; run
+`./xtest_drive drag|click|dblclick|sheetdbl|move <outdir>` from the project root) and the app's `--exit-save` /
+`--shot-frame` hooks capture the result. Verified this way: single click places nothing, palette double-click places at the view centre,
+drag places at the exact snapped drop point, sheet double-click copies the element, and dragging a class
+moves its glued arrow end while the other end stays. The first version of the driver was flaky (3 misses in
+~14 runs, cause not pinned down; likely pointer focus right after the tiling window manager resizes the
+window); after adding a longer wait and a pointer wiggle it passed 10/10 plus the final 5-scenario run.
+The driver is Linux/X11 only.
+
+After adding the palette the redraw-everything benchmark rose (fit view: ~10k elements 2.1 -> 3.0 ms,
+~40k 3.9 -> 5.5 ms/frame), still far under 16 ms.
+
+Undo/redo (done): Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z and toolbar buttons (greyed out when unavailable).
+- All document changes go through `touch()`; at the end of a frame in which the document changed and no
+  drag is in progress, `undo_commit()` records a history state (so a whole drag/resize = one step).
+- A state is an array of pointers to immutable ref-counted element records (`Rec`). Unchanged elements
+  share their record with the previous state; matching uses a 64-slot look-ahead so deleting elements
+  does not shift-and-copy everything after them. Bounded: 200 states and 192 MB of records.
+- Typing bursts (gaps < 1 s) merge into one step; any other action ends the burst.
+- After undo/redo the elements that differ from the state being left are selected (undo of a delete
+  selects what came back). The window-title `*` follows "differs from the last saved state".
+- Saving or loading resets/anchors history (`undo_reset`, `save_doc`).
+- Measured (`./umlet --undobench file.uxf`, ~40k elements): snapshot 8 ms / 5.7 MB; commit after moving
+  one element 3.5 ms, +0 MB; after deleting element 0, +0 MB; worst case "move everything" 19 ms / 11 MB
+  per step (so ~17 such steps fit the budget); undo/redo 7-13 ms.
+- Not undoable: selection, view (pan/zoom), and the palette choice. The history is not saved to disk.
+- Tested by `./umlet --selftest` (mutation-checked: 4 deliberately broken variants all fail it) and by
+  real key/mouse input via `tools/xtest_drive.c` modes `undo`, `redo`, `type`, `undotype`.
+
+Embedded font (done): "cUmlet Sans", a 23.5 KB subset (375 glyphs: Latin, Latin-1, Latin Extended-A, typographic
+punctuation, arrows, a few math symbols) of Liberation Sans 2.1.5, generated by `tools/make_font.py`
+(needs `pip install fonttools`) into `font_data.h` (121 KB of source). Liberation Sans is SIL OFL 1.1;
+"Liberation" is a Reserved Font Name and a subset counts as modified, so the family is renamed and the
+copyright/licence strings are kept; the licence text is in `assets/LICENSE-LiberationSans-OFL.txt`.
+Text is rasterised lazily at 26 pixel-size buckets (6..64 px) and drawn with the nearest one (<= ~8 %
+scaling); a precomputed table maps pixel size -> bucket so choosing a font costs nothing per text line.
+Positions are snapped to whole pixels. raygui widgets use the same font. If loading ever fails the app
+falls back to raylib's built-in font. No bold/italic yet (`*bold*`, `/italic/` markup is parsed but not styled).
+
+PNG export (done): toolbar "PNG" button or Ctrl+E (Shift / Ctrl+Shift+E = 2x). Renders the whole diagram
+(all elements, 10 units margin, white background, no grid, selection hidden) into an off-screen texture and
+writes `<diagram>.png` / `<diagram>@2x.png` next to the `.uxf` (`diagram.png` in the current directory for an
+unsaved diagram). At scale > 1 stroke widths scale too. The scale is reduced automatically past 16384 px per
+side or 64 Mpx (the status line says so); below 40 % scale, text is not drawn (same level-of-detail rule as
+the canvas). CLI: `./umlet file.uxf --export out.png [--export-scale 2]`. No file dialog yet (fixed name).
+Tested with the CLI on UMLet's palette files, and with real input (`xtest_drive` modes `export`,
+`export2x`, `exportbtn`) including a check (`tools/png_info.py`) that a selected element leaves no selection
+colour in the image.
+
+Rubber-band selection (done): like CAD tools and the original UMLet, the horizontal drag direction decides.
+Dragging left -> right selects only elements completely inside the rectangle (a relation when all its
+points are inside); dragging right -> left selects everything the rectangle touches. The rectangle is solid
+blue for "inside" and dashed green for "touching". A zero-size drag (a plain click) selects nothing.
+`rubber_select()` is unit-tested in `--selftest` (mutation-checked against the old always-touching rule) and
+by real mouse input (`xtest_drive` modes `rubberlr`, `rubberrl`, `holdlr`, `holdrl`). Assumption: the two
+mixed diagonals (upper-right -> lower-left, lower-left -> upper-right) follow the horizontal direction.
+
+Test-harness note: an earlier version of `xtest_drive` left the mouse button logically pressed after the
+`hold*` modes, which made the NEXT run's press get lost (looked like random flakiness, 1 in 3 runs). The driver
+now always releases the button and modifiers on exit.
+
+Selection modifiers (done): Ctrl (Cmd on macOS) and Shift behave the same: clicking an element adds it to the
+selection and keeps everything already selected; clicking an already selected element removes it (toggle).
+They also keep the existing selection when starting a rubber band on empty canvas, and a modifier+click is never
+treated as a double-click copy. Verified with real input (`xtest_drive` modes `ctrlclick`, `shiftclick`,
+`plainclick`). The app prints `events: keys=N clicks=M` next to the history line when `--exit-save` is used, so a
+failed injected-input run can be told apart (events never arrived = harness/focus problem) from a real bug.
+Open question: in 2 early batches 5 of 15 injected-input runs lost an event ("nothing deleted") and I could not
+attribute them (traced runs were always correct; 27 consecutive later runs passed). Not reproduced since.
+
+Clipboard (done): Ctrl+C / Ctrl+X / Ctrl+V (Cmd on macOS) on elements.
+- Copy serialises the selected elements as `.uxf` text (same writer as Save, `uxf_to_string(true)`) into an
+  internal buffer and the OS clipboard, so it also works between two cUmlet windows, and a `.uxf` snippet from a
+  text editor can be pasted. Paste parses that text (`uxf_parse`, which handles UMLet's zoom-level rescaling),
+  appends the elements shifted by 20 units (growing by 20 per repeated paste since the last copy) and selects
+  only them. Cut = copy + delete. Everything goes through `touch()`, so each is one undo step.
+- Text editor focus: Ctrl+C always copies elements; Ctrl+X is ignored (with a status hint) while the text
+  editor has focus so a habitual keypress cannot delete a whole element; Ctrl+V pastes elements when the
+  clipboard holds diagram text, otherwise plain text goes into the editor. (The editor has no text selection
+  yet, so there is no text copy/cut.)
+- Refactor: `load_uxf`/`save_uxf` now sit on `uxf_parse` (appends, offset, optional selection) and
+  `uxf_to_string`; verified byte-identical output against the previous build on 42 files.
+- Tests: `--selftest` (copy only the selection, escaping of `< > &`, offsets/cascade, relation geometry,
+  zoom-level rescale on paste, garbage rejected, undo of paste/cut; 5 deliberately broken variants all fail it)
+  and `./umlet --clip-test` (OS clipboard round trip through the window layer; it opens a small window and
+  overwrites the user's clipboard). The key handling in the main loop (Ctrl+C/X/V) has NOT been exercised with
+  real key events: the user asked not to inject input into the live desktop (see test-harness notes).
+
+Keyboard layouts (done): raylib/RGFW report keys by PHYSICAL position (a US-QWERTY name for each position). On a
+QWERTZ keyboard (Swiss/German) the key labelled Z therefore arrives as KEY_Y, which made Ctrl+Z redo and Ctrl+Y
+undo. All letter shortcuts (Z Y X C V S D A E F) now go through `key_for(letter)`: it asks `GetKeyName()` which
+physical key currently produces that letter, falls back to the US position if unknown (e.g. non-Latin layouts),
+and refreshes about once a second so a layout switch while running works. raylib's `GetKeyName()` is not
+implemented for the RGFW backend, so `tools/amalgamate.py` patches it in using RGFW's own
+`RGFW_physicalToMappedKey()` (X11: `XkbKeycodeToKeysym`, group 0; Windows: `ToUnicodeEx`). Text typed into the
+editor was never affected (it uses character events). `./umlet --keymap` prints the active bindings. Verified on
+this machine's Swiss layout (Ctrl+Z -> physical Y position, Ctrl+Y -> physical Z position) but NOT with a real
+key press (no input injection into the live desktop). Caveats: only X11 group 0 is consulted (a second layout
+group with a different letter arrangement is not tracked); macOS (RGFW Cocoa) and Windows paths are untested.
+Test-harness note: `xtest_drive` picks keycodes with `XKeysymToKeycode`, i.e. it follows the current layout, and
+the earlier injected-key tests passed because the X keymap was still US-style when they ran.
+
+Typing AltGr characters (done, Linux/X11): RGFW creates characters in one of two ways. With an X input-method
+context it uses `Xutf8LookupString` (correct). Without one - typical on Xwayland, and the case on the author's
+Swiss-keyboard session - it falls back to `XkbKeycodeToKeysym` at levels 0 and 1 only, so AltGr+key typed the plain
+character (AltGr+a-umlaut gave a-umlaut, not `{`; `[ ] \ @ # | ~` were unreachable). `tools/amalgamate.py` now patches
+that fallback to call a new helper `amalgam_x11_keychar()` which uses `XLookupString` with the complete key state
+(modifiers + layout group; Latin-1 bytes, Unicode keysyms, EuroSign; Ctrl combinations produce no character). It also
+no longer queues a bogus code point 0 for non-printable keys. `./umlet --keychar` feeds synthetic key states to that
+helper against the real keymap (no key events involved) and lists what plain/Shift/AltGr produce: on the Swiss
+layout AltGr+a-umlaut = `{` and AltGr yields `} [ ] \ @ # | ~ EUR << >>` etc., all inside the embedded font subset.
+On Windows AltGr is reported as Ctrl+RightAlt, so "ctrl" is now ignored while RightAlt is down (otherwise AltGr
+typing would trigger shortcuts and be dropped) - not testable here.
+Limitations: dead keys (^ ` ~ acute, diaeresis followed by a letter) and compose sequences are not composed in this
+fallback path (no `XComposeStatus`); IME input (CJK) is untouched. Verified with synthetic states, NOT with a real
+key press (no input injection into the live desktop).
+
+Held keys (done): raylib's RGFW backend clears `keyRepeatInFrame[]` every poll but never sets it (the GLFW, SDL,
+Win32, web and DRM backends do), so `IsKeyPressedRepeat()` was always false and a held Backspace / Delete / arrow key /
+Ctrl+Z acted as a single press (typed letters still repeated: they arrive via character events). RGFW itself detects
+repeats (release+press pair at the same time -> `repeat` flag), the backend just dropped it. `tools/amalgamate.py` now
+sets `keyRepeatInFrame[key]` when the event carries the repeat flag or the key was already down. System repeat delay
+and rate are respected because the OS generates the repeats. Consequence handled: a burst of arrow-key nudges is
+merged into one undo step (`UC_NUDGE`, like typing bursts with `UC_TYPE`; 1 s gap ends a burst). Verified: selftest
+(mutation-checked); the repeat path itself is NOT tested with real held keys (no input injection into the live
+desktop) - hold Backspace in the text editor / an arrow key with a selection to see it.
+
+Dead keys (done, Linux/X11): the key-press fallback patch now lives in `tools/x11_keychar.inc` (generated by
+`tools/make_x11_keychar.py`; 161 accent+letter pairs derived from Unicode canonical compositions, restricted to what
+the embedded font covers) and is spliced into RGFW by `tools/amalgamate.py`. A dead key produces nothing and is
+remembered; the next character is combined with it. Dead key + space, or the same dead key twice, gives the accent
+itself; an impossible pair gives the accent followed by the letter (`~` `e` -> `~e`); keys that produce no character
+(Backspace, Enter, arrows) cancel a pending dead key, pure modifiers do not. `./umlet --keychar` lists the dead keys
+of the current layout and runs "dead key, then a / e / dead key again" through the real keymap (Swiss layout verified:
+`^`+a = a-circumflex, `"`+a = a-umlaut, acute+e = e-acute, `~`+a = a-tilde ...). The accent table is also unit-tested
+in `--selftest`. Not covered: compose sequences (Multi_key), IME input, accents whose stand-alone form is not in the
+embedded font are dropped when the combination does not exist. Verified with synthetic key states, not real presses.
+
+Undo granularity (changed): typing was merged into one undo step while no pause exceeded 1 s, so typing a whole line
+and pressing Ctrl+Z removed everything. Now a space or Enter/Tab ends a word: the next typing starts a new undo step
+(each word, with its trailing space, is one step); a pause > 1 s, any other action, and deleting also separate steps
+as before. Selftest covers it (mutation-checked).
+
+Selection after undo/redo (changed): the first rule ("select every element whose stored data differs") was wrong - moving
+Circle also changes its glued arrow, so undo selected the arrow too, and it re-selected things after the user had
+deselected. Now every element has a stable `uid` (runtime only, not in `.uxf`; records carry it and only match the same
+element), and undo/redo keep each element's selection state; only elements that were NOT in the document before the step
+(a deleted class that comes back, a redone paste/add) become selected, so you can see what returned. Selftest covers move
++ glued arrow, deselected state, and reappearing elements (two deliberately broken variants fail it).
+
+Idle CPU (done): before, the app redrew the whole UI 60 times a second even when nothing changed (~8.4 % of one core).
+Now, after 0.25 s without activity (mouse movement/buttons/wheel, a held key or key press, resize, drop, a redraw,
+a drag) the main loop stops drawing and blocks until the next window/input event, or until something must be redrawn
+by itself: the text-cursor blink (next on/off switch), the status message expiring, or a 1 s safety repaint (covers
+a window that was uncovered on a non-compositing X server). Whatever wakes the loop is ingested with
+`PollInputEvents()` before the frame logic reads input, so no event is lost or delayed by a frame.
+- raylib's RGFW backend only polls (`EnableEventWaiting` is not implemented), so `tools/amalgamate.py` patches in
+  `amalgam_WaitForEvents(seconds)`: RGFW's `RGFW_waitForEvent` (X11: `poll()` on the display connection) on
+  X11/Wayland/Windows; elsewhere a short sleep, because RGFW's macOS wait passes milliseconds to a seconds API.
+- Idle mode is off for scripted runs (`--frames`, `--shot`, `--bench`) so they keep counting frames.
+- The toolbar fps figure is only refreshed while busy (it would otherwise show a meaningless low number).
+- Measured (`./umlet --run-seconds N`; CPU of a 3 s vs a 13 s idle run): sample diagram 0.08 % of one core
+  (was 8.4 %), 40k-element diagram 0.9 % (the remainder is a few O(n) selection scans per repaint).
+- Wake-up verified with synthetic pointer events sent to the app's own window only (`tools/xsend_motion.c`, XSendEvent,
+  no XTest): 0 event-ended waits without events, 2 with three events (the third arrived inside the busy window).
+  NOT verified with real input (cursor blink needs a focused editor; macOS/Windows paths untested).
+
+Single-file build (done): `python3 tools/make_single.py` (or `./build.sh single`) writes `dist/umlet.c`, one 4.5 MB / ~97k-line
+C file that needs nothing but a C compiler and the system graphics libraries (build commands for Linux, Windows/MinGW and
+macOS are in its header comment). Order inside the file: licence notices, `_GNU_SOURCE` (before any system header),
+raylib public header, the application with raygui and the embedded font inlined at their `#include`s, and the raylib
+implementation LAST so none of its macros or helpers can leak into the application code. No name collisions turned up:
+it compiled on the first attempt. The generated file carries the notices for raylib (zlib), raygui (zlib) and the OFL
+text of the font; RGFW/stb notices stay inline in their code. cUmlet's own licence is NOT chosen yet (the header says so).
+- Verified on Linux: compiles with gcc and clang, `-std=c99` and `-std=gnu99`, `-O0` and `-O2` (92 warnings under
+  `-Wall -Wextra`, all in bundled third-party code, hence `-w`); `--selftest` passes in all four variants; screenshots
+  match the multi-file build pixel for pixel except the live fps digits; PNG exports and saved files are byte-identical;
+  `--keymap`, `--keychar`, `--clip-test` work; idle CPU 0.07 % of one core; binary 1.3 MB.
+- NOT verified: Windows and macOS (no such system or cross-compiler here: no mingw, zig or macOS SDK). The Windows
+  and macOS command lines in the header are the library lists raylib/RGFW document; MSVC is untried. Expect to fix
+  small things the first time it is built there.
+- Rebuilding everything from scratch needs the pinned sources (not in the repo, `third_party/` is ignored): raylib commit
+  `f5994221b4a1b57cae9e2f8871503cd309e12f14` (6.5.0), raygui `2a3c4790c6a887075ee192e44892916ed210c2e6`, Liberation Sans 2.1.5
+  and `pip install fonttools`; then `tools/amalgamate.py`, `tools/make_font.py`, `tools/make_x11_keychar.py` (only when the
+  accent table changes), `tools/make_single.py`. `dist/umlet.c` is committed so that a fresh checkout can build without any of that.
+
+Resize handles (done): a single selected box now shows eight handles - the four corners and the middle of each side - and
+any of them can be dragged. A side handle changes one dimension only; a left/top handle moves that edge while the opposite
+edge stays fixed; moved edges snap to the 10-unit grid (absolute grid lines) and a box keeps a minimum size of 2 grid
+cells. Boxes smaller than 28 px (on screen) in one direction drop the side handles of that direction, where they would
+only overlap the corners. The grab area is +-8 px (square, nearest handle wins). Hovering a handle shows the matching
+resize cursor (raylib's cursor numbers match RGFW's for 0..8, checked); the cursor only changes when the mouse moves.
+Glued arrows follow a resize from any handle (the fractional-position glue handles origin changes). Multi-selections show
+only the outline (no handles); relations keep their own endpoint handles. The geometry lives in pure functions
+(`handle_hit`, `resize_rect`, `handle_cursor`) covered by `--selftest` (4 deliberately broken variants all fail it), including
+a glued arrow on the LEFT edge while the top-left corner is dragged. `--select N` pre-selects element N (screenshots).
+Not verified with a real mouse drag (no input injection into the live desktop) nor the cursor shapes on screen.
+
+Resize cursors (fixed): with raylib's cursor names, top-left/bottom-right used RESIZE_NWSE and top-right/bottom-left
+RESIZE_NESW. On X11 RGFW maps those two to the single-arrow core cursors `top_left_corner` / `top_right_corner`, which
+point UP at the bottom corners (reported by the user). Each corner now uses its own directional cursor via
+`amalgam_SetMouseCursorRGFW()` (an amalgam patch that sets RGFW's standard cursor by RGFW number, since raylib's
+`MOUSE_CURSOR_*` has no NW/NE/SE/SW); the patch carries compile-time checks that RGFW's numbering is still 9/11/13/15, so a
+renumbering upstream breaks the build instead of showing wrong cursors. Side handles keep the double-headed arrows.
+`handle_cursor()` is unit-tested; `./umlet --cursor-test` sets every cursor on a real window (smoke test). What the cursor
+LOOKS like cannot be captured by a screenshot: checked by reading RGFW's X11 table (SE -> bottom_right_corner etc.), and by the user.
+
+Arrow editing (done, modelled on UMLet): a single selected arrow shows a filled circle at each end and at each joint, and a
+square in the middle of its longest segment. Dragging a circle moves only that point (grid-snapped; end circles as before);
+dragging the square moves the whole arrow; clicking another spot on the line of the selected arrow inserts a joint there and
+starts dragging it at once (so click-and-drag bends the line); a double-click on a joint removes it (my addition: UMLet's rule
+for removal is not known to me; end points and the last two points are never removed; at most 128 points). An unselected
+arrow behaves as before (the first click selects it; dragging its line moves it). In a multi-selection an arrow only marks its
+two ends. Hit areas are in screen pixels (+-8 for circles/square, 6 for the line); priority: circle, square, line. The geometry
+is in pure functions (`rel_hit`, `rel_mid`, `rel_insert_point`, `rel_remove_point`) covered by `--selftest` (5 deliberately
+broken variants all fail it). Not verified with a real mouse (no input injection into the live desktop), only with unit
+tests and screenshots (`--select N` pre-selects element N).
+
+Files: dialog, prompts, menu (done). Decision: an in-app dialog (same on every OS, testable here, nothing extra to install) instead of
+OS dialogs - Linux has no standard one here (no zenity/kdialog/portal installed) and Windows/macOS native code could not be tried by the
+author. A native Windows dialog could be added later as an option with this one as the fallback.
+- Dialog (`dlg_*`): modal Open / Save As with an editable folder field, an Up button, a list (".." first, folders, then `*.uxf`, case-insensitive,
+  hidden entries left out), a name field, Open/Save + Cancel. Enter accepts (in the folder field it navigates), Esc cancels, Up/Down/PgUp/PgDn/Home/End
+  move the selection, Backspace goes up, double-click opens a folder / a file, the wheel scrolls. Paths use '/' everywhere and are made canonical
+  (`path_resolve`: no `.`/`..`, drive letters kept); typed relative folders are relative to the dialog's folder. File names are cleaned
+  (`dlg_clean_name`: ".uxf" appended when missing, no separators or reserved characters). The dialog opens in the folder of the current file, else
+  the last folder used this session, else the working directory (not remembered across runs).
+- raygui's text box has no selection, so a field that just got focus is "fresh": its text counts as selected and the first edit (typing, pasting,
+  Backspace) replaces it - typing a new name over the suggested `diagram.uxf` works as expected (found by the end-to-end test: it first produced
+  `diagram.uxfmytest.uxf`).
+- Prompts (`MSG_*`): "Save changes?" (Save / Discard / Cancel) before New, opening a file (dialog, drop) and closing the window; "File exists - Replace?"
+  when saving over a file (Enter never means Replace); an error box for unreadable files. "Save" without a file name goes through Save As and then
+  continues with what was pending. **Save on an unsaved diagram no longer writes `diagram.uxf` into the working directory silently**: it opens Save As.
+- File menu (toolbar "File"): New, Open..., Save, Save As..., Export PNG, Export PNG 2x, Quit, with shortcuts Ctrl+N / O / S / Shift+S / E. The PNG
+  button left the toolbar for the menu to make room.
+- Closing the window: the close request is captured right after the poll that delivers it, because raylib clears its flag at EVERY poll. This also
+  fixes a bug introduced by the idle mode: a click on the close button while the app was idle could be wiped by EndDrawing()'s poll and ignored
+  (reproduced with the previous build: it kept running after the close message; the new one exits at once).
+- While a dialog/menu with a text cursor is open the app keeps redrawing; a plain prompt lets it idle.
+- Tests: `--selftest` covers the pure logic against real temporary folders (paths incl. Windows-style, listing/sorting/filtering, accept rules for Open and
+  Save As, overwrite confirmation, the whole unsaved-changes state machine incl. Save-without-name -> Save As -> continue, error boxes, cleanup);
+  `tools/test_files_ui.py` drives the real program end to end with synthetic key/mouse/close events sent to ITS WINDOW ONLY (`tools/xsend_script.c`,
+  XSendEvent; the real pointer, keyboard focus and other windows are never touched): Save As by typing, Open by double-click and by typed name, folder
+  navigation, New with Cancel/Discard/no prompt, Open with Save-then-open, overwrite Cancel/Replace, close with Save/Discard/Cancel, File menu.
+  Test hooks: `--dialog open|save`, `--dialog-dir`, `--msg unsaved|overwrite|error`, `--menu`, `--modify`.
+- Not verified: Windows and macOS (drive-letter switching works only by typing a path in the folder field); a real mouse/keyboard session.
+
+Known gaps / next steps:
+- No SVG/PDF export, no export dialog (fixed file name), no export of a selection only; no native file-open dialog (CLI arg or drop).
+- Only the regular weight is embedded: no bold/italic text styling, no non-Latin scripts.
+- Special UMLet elements not drawn specially (`UMLSpecialState`, actor, package tab, sequence, ...).
+- Culling is a linear scan (cost grows with total element count even if few are visible);
+  add the spatial grid when needed. Hit-testing is also linear (only on click).
+- Markup keys such as `m1/m2/r1/r2` (relation labels) are ignored.
+- Only Linux/X11 verified. `umlet.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
+
+## 6. Architecture (sketch)
+
+```
+umlet.c
+  #include "raylib_amalgam.h"   (+ raygui)
+  model     : Element[], Relation[], undo stack
+  markup    : text -> layout/draw commands
+  uxf       : XML reader/writer (small hand-written parser)
+  render    : draw elements via raylib
+  ui        : canvas input, properties panel (own multi-line editor)
+```
+
+raygui text boxes are basic, so the multi-line properties editor is hand-written.
+
+## 7. Plan
+
+1. ~~Fetch raylib source into its own directory.~~ Done, plus raygui.
+2. ~~Write the amalgamation script; produce `raylib_amalgam.c/.h`.~~ Done.
+3. ~~Test-build a demo window on Linux.~~ Done.
+4. ~~Add raygui.~~ Done (in the demo).
+5. ~~Implement `umlet.c` MVP.~~ Done (see 5.2).
+6. ~~Add `build.sh`~~ Done (Linux verified; macOS/Windows branches untested).
+7. ~~Sample `.uxf` files~~ Done: `tools/gen_bench.py`, plus UMLet's own palettes (in `third_party/`, GPL, test use only).
+
+## 8. Risks / open items
+
+- Only Linux can be tested locally; Windows and macOS builds need confirmation on real systems.
+- Collisions in the amalgamation may take several iterations.
+- `.uxf` compatibility depends on matching UMLet's element attributes; verify against real files.
+- Memory estimate (20-50 MB) is unmeasured; confirm after MVP.
+
+## 9. Next steps (written 2026-11-22)
+
+State: `diagrams.uxf` vs UMLet's `diagrams.png` differs in 0.72 % of pixels (mostly glyph shapes). Linux/X11 only is tested.
+
+### 9.1 Fidelity work (found while comparing with UMLet's export)
+Findings to record in this document: layer/z-order (first file element on top, `layer=` wins), alpha rules (default bg alpha 125,
+`transparency=` percent), colour table, state radius 20, thick borders drawn inside (lw=3 -> 2 px, lw=2 -> 1-2 px), text calibration
+(`FONT_W 17`, `LINE_H 15.4`, divider rules), whole-line `*bold*` `/italic/` `_underline_` markup, four embedded font styles.
+
+1. Arrow end texts `m1/m2/q1/q2/r1/r2` — check placement against UMLet.
+2. `cbase=` label positions, special-state shapes, diagonal-relation labels.
+3. Re-run `png_diff` (also `png_diff ... 20 N 4` block-averaged mode) on the remaining hot tiles, e.g. pixel (1000,1500), (1000,800), (400,5700), (3000,0).
+4. Add selftests for relation label placement and divider rules where feasible.
+
+### 9.2 Features
+1. Right-click context menu: Layer +1 / Layer -1 (edit the `layer=` line of the selection). Right-drag must keep panning; a click without movement opens the menu.
+2. Text selection inside the property editor.
+3. More palettes (sequence, activity).
+4. SVG export.
+5. Optional native Windows file dialog.
+
+### 9.3 Housekeeping
+1. Update the sections above into the main text of this document; regenerate `dist/umlet.c` after each change (`./build.sh single`).
+2. Verify on Windows and macOS (currently untested; the build lines in `dist/umlet.c` are unverified).
+3. Keep the rule: no real mouse/keyboard injection into the live desktop (window-only XSendEvent tests or selftest only).
+4. Choose a licence for the cUmlet code (currently none).
+
+### 9.4 Suggested order
+Right-click layer menu (small, requested) -> arrow end texts / `cbase` (fidelity) -> text selection -> palettes -> SVG -> cross-platform verification.
