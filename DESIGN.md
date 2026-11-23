@@ -495,3 +495,9 @@ A vertical and a horizontal scroll bar (`SB_W` 14 px) at the right and bottom ed
 - Scrolling switches off auto-fit, like any manual pan.
 - Tests: selftest (range/thumb maths), `tools/test_files_ui.py` scrollbar_drag_* (window-only events; `--view X Y ZOOM` starts with a view,
   `--exit-save F` also writes `F.view`). Not tested: the page-click on the track, the wheel variants, a real touchpad.
+
+### 11.1 Dragging the empty sheet (2026-11-23)
+Like UMLet: a plain left-drag on empty sheet PANS the sheet (a plain click there deselects); Ctrl or Shift + left-drag draws the selection
+rectangle (left-to-right: fully inside, right-to-left: touching; the earlier selection is kept). Right/middle drag and Space+drag still pan.
+Tests: `drag_empty_sheet_pans`, `ctrl_drag_empty_sheet_does_not_pan` (`drag ... [ctrl|shift]` in `tools/xsend_script.c`).
+Seen once: the very first scenario of a test run failed and passed on rerun (twice now, with different scenarios); cause not found.

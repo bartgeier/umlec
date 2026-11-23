@@ -10,7 +10,7 @@
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
  *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N
  *   wheel up|down [ctrl|shift]   one wheel notch over the canvas centre
- *   drag X1 Y1 X2 Y2             press at 1, move in steps, release at 2 (left button)
+ *   drag X1 Y1 X2 Y2 [ctrl|shift]  press at 1, move in steps, release at 2 (left button), optionally with a modifier key held
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
  *   menu N                       click File, then menu item N
@@ -160,11 +160,15 @@ int main(int argc, char **argv)
             if (mod) send_key(!strcmp(mod, "ctrl") ? XK_Control_L : XK_Shift_L, e.xbutton.state, 0);
         }
         else if (!strcmp(cmd, "drag")) {
-            char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;
+            char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"), *mod = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;
+            KeySym mk = NoSymbol;
+            if (mod) mk = !strncmp(mod, "ctrl", 4) ? XK_Control_L : XK_Shift_L;
             sync_size(); x1 = expr(b1); y1 = expr(b2); x2 = expr(b3); y2 = expr(b4);
+            if (mk != NoSymbol) send_key(mk, 0, 1);
             send_motion(x1, y1); send_button(x1, y1, 1);
             for (i = 1; i <= 10; i++) send_motion(x1 + (x2 - x1)*i/10, y1 + (y2 - y1)*i/10);
             send_button(x2, y2, 0); usleep(150000);
+            if (mk != NoSymbol) send_key(mk, 0, 0);
         }
         else if (!strcmp(cmd, "dlg") || !strcmp(cmd, "dbl")) {
             int x, y, n = 0; a1 = strtok(NULL, " \r\n"); a2 = strtok(NULL, " \r\n"); if (a2) n = atoi(a2); sync_size();

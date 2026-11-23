@@ -105,6 +105,10 @@ scenarios = {
      lambda tmp, out, t: view_check(out, lambda x, y, z: x > 20 and y == 0 and z == 1, "view after shift+wheel down: %s")),
  "wheel_ctrl_zooms": lambda: run("wheel_ctrl_zooms", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel up ctrl", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: z > 1.05, "view after ctrl+wheel up: %s")),
+ "drag_empty_sheet_pans": lambda: run("drag_empty_sheet_pans", {}, FR, ["drag 400 400 300 300", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48 and z == 1, "view after dragging the empty sheet 100 px up-left: %s")),
+ "ctrl_drag_empty_sheet_does_not_pan": lambda: run("ctrl_drag_empty_sheet_does_not_pan", {}, FR, ["drag 400 400 300 300 ctrl", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: x == 0 and y == -72, "view after Ctrl+drag (a selection rectangle): %s")),
 }
 
 if __name__ == "__main__":

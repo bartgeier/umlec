@@ -14483,15 +14483,13 @@ static void draw_panel(int W, int H)
         text_draw(TextFormat("%d elements selected", sc), (Vector2){ ed.x, ed.y }, 20, DARKGRAY);
     } else {
         const char *help = "Arrow: click line = joint, dbl-click it = del\n"
-                           "Drag          move / select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
-                           "Right-drag    pan      Wheel   scroll\n"
-                           "Ctrl/Shift+click  add to selection\n"
-                           "Dbl-click     copy element (palette: place)\n"
-                           "Ctrl+C / X / V  copy / cut / paste\n"
-                           "Ctrl+Z / Y    undo / redo\n"
-                           "Del delete    Ctrl+D duplicate\n"
-                           "Ctrl+S save   Ctrl+E export PNG\n"
-                           "F fit view    drop a .uxf to open\n";
+                           "Drag element  move      Drag sheet  pan\n"
+                           "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
+                           "Wheel  scroll      Ctrl+Wheel  zoom\n"
+                           "Ctrl/Shift+click  add     Dbl-click  copy\n"
+                           "Ctrl+C / X / V    Ctrl+Z / Y    Ctrl+D\n"
+                           "Del  delete   Ctrl+S  save   Ctrl+E  PNG\n"
+                           "F  fit view    drop a .uxf to open\n";
         text_draw(help, (Vector2){ ed.x, ed.y }, 14, DARKGRAY);
     }
 }
@@ -16530,10 +16528,12 @@ int main(int argc, char **argv)
                         drag = DM_MOVE; acc_x = acc_y = app_x = app_y = 0;
                         glue_build();
                         if (sel_count() == 1) ed_pos = E[sel_first()].tlen;
-                    } else {
-                        if (!extend) sel_clear();
+                    } else if (extend) {                             /* Ctrl/Shift + drag on empty sheet: selection rectangle (keeps the earlier selection) */
                         drag = DM_RUBBER; drag_start = wm;
                         rb = (Rectangle){ wm.x, wm.y, 0, 0 }; rb_on = true;
+                    } else {                                         /* like UMLet: dragging the empty sheet moves the sheet; a click on it deselects */
+                        sel_clear();
+                        drag = DM_PAN;
                     }
                 }
                 dirty = true;
