@@ -37,6 +37,11 @@ def run(name, files, app_args, script, check, timeout=60):
     print("%-26s %s%s" % (name, "ok" if ok else "FAIL", "" if ok else "  -> " + why + (("  [helper: " + r.stderr.strip() + "]") if r.stderr.strip() else "")))
     return ok
 
+def view_check(out, pred, msg):
+    try: x, y, z = [float(v) for v in open(out + '.view').read().split()]
+    except Exception: return False, 'no view file'
+    return pred(x, y, z), msg % ((x, y, z),)
+
 FR = "--frames 520 --exit-save OUT"
 SAMPLE4 = 4          # the built-in sample diagram has 4 elements
 scenarios = {
@@ -88,6 +93,12 @@ scenarios = {
  "dialog_folder_navigation": lambda: run("dialog_folder_navigation", {"top.uxf": doc("Top"), "sub/inner.uxf": doc("Inner")}, FR,
      ["key o ctrl", "wait 600", "dbl row 1", "wait 500", "dbl row 1", "wait 900"],            # rows: "..", "sub/", "top.uxf" -> enter sub, open inner.uxf
      lambda tmp, out, t: (texts(out) == ["Inner"], "exit-save has %s" % texts(out))),
+ "scrollbar_drag_vertical": lambda: run("scrollbar_drag_vertical", {}, os.path.join(ROOT, "diagrams.uxf") + " --view -108 -180 1 " + FR,   # the thumb starts at the top of the track
+     ["drag W-327 84 W-327 184", "wait 600"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: 300 < y - (-180) < 6000 and abs(x - (-108)) < 1, "view after drag: %s")),
+ "scrollbar_drag_horizontal": lambda: run("scrollbar_drag_horizontal", {}, os.path.join(ROOT, "diagrams.uxf") + " --view -108 -180 1 " + FR,
+     ["drag 12 H-7 112 H-7", "wait 600"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: 200 < x - (-108) < 3500 and abs(y - (-180)) < 1, "view after drag: %s")),
 }
 
 if __name__ == "__main__":

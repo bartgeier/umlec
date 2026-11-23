@@ -9,6 +9,7 @@
  *   key KEYSYM [ctrl] [shift]    e.g. key o ctrl / key Return / key Escape
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
  *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N
+ *   drag X1 Y1 X2 Y2             press at 1, move in steps, release at 2 (left button)
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
  *   menu N                       click File, then menu item N
@@ -144,6 +145,13 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "click") || !strcmp(cmd, "dblclick")) {
             a1 = strtok(NULL, " "); a2 = strtok(NULL, " \r\n"); sync_size();
             click(expr(a1), expr(a2), !strcmp(cmd, "dblclick") ? 2 : 1);
+        }
+        else if (!strcmp(cmd, "drag")) {
+            char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;
+            sync_size(); x1 = expr(b1); y1 = expr(b2); x2 = expr(b3); y2 = expr(b4);
+            send_motion(x1, y1); send_button(x1, y1, 1);
+            for (i = 1; i <= 10; i++) send_motion(x1 + (x2 - x1)*i/10, y1 + (y2 - y1)*i/10);
+            send_button(x2, y2, 0); usleep(150000);
         }
         else if (!strcmp(cmd, "dlg") || !strcmp(cmd, "dbl")) {
             int x, y, n = 0; a1 = strtok(NULL, " \r\n"); a2 = strtok(NULL, " \r\n"); if (a2) n = atoi(a2); sync_size();

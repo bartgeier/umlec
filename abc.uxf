@@ -4,13 +4,13 @@
   <element>
     <id>Relation</id>
     <coordinates>
-      <x>130</x>
-      <y>170</y>
-      <w>20</w>
-      <h>100</h>
+      <x>40</x>
+      <y>120</y>
+      <w>110</w>
+      <h>150</h>
     </coordinates>
     <panel_attributes>lt=&lt;&lt;-</panel_attributes>
-    <additional_attributes>10.0;90.0;10.0;10.0</additional_attributes>
+    <additional_attributes>100.0;140.0;10.0;10.0</additional_attributes>
   </element>
   <element>
     <id>UMLNote</id>
@@ -40,8 +40,8 @@ Edit text at the right.</panel_attributes>
   <element>
     <id>UMLClass</id>
     <coordinates>
-      <x>60</x>
-      <y>80</y>
+      <x>-30</x>
+      <y>30</y>
       <w>160</w>
       <h>100</h>
     </coordinates>

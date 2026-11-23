@@ -482,3 +482,14 @@ Like UMLet, every open diagram has a tab; a tab whose diagram differs from its f
 - **Keys:** Ctrl+W close tab, Ctrl+Tab / Ctrl+PageDown next, Ctrl+Shift+Tab / Ctrl+PageUp previous.
 - **Tests:** selftest covers tab state isolation, labels, close/quit flows; `tools/test_files_ui.py` has 11 tab scenarios (window-only events).
 - **Not done:** reordering tabs by dragging; remembering open tabs between runs; a tab context menu.
+
+## 11. Scroll bars (2026-11-23)
+
+A vertical and a horizontal scroll bar (`SB_W` 14 px) at the right and bottom edge of the canvas, like UMLet.
+- Range = extent of all elements + 100 units slack, joined with the current view (so after panning far away the bar still has a thumb).
+  Thumb length = visible share of the range (min 24 px). Computed per frame from the element bounds (O(n), no cache).
+- Drag the thumb (the range is frozen during the drag so the thumb does not jump); click the track beside the thumb = one page (90 % of the view).
+- Shift+wheel and horizontal wheel/trackpad scroll sideways; the plain wheel still zooms; right/middle drag still pans.
+- Scrolling switches off auto-fit, like any manual pan.
+- Tests: selftest (range/thumb maths), `tools/test_files_ui.py` scrollbar_drag_* (window-only events; `--view X Y ZOOM` starts with a view,
+  `--exit-save F` also writes `F.view`). Not tested: the page-click on the track, the wheel variants, a real touchpad.

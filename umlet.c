@@ -2723,6 +2723,113 @@ static void menu_draw(double now)
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) file_menu_open = false;
 }
 
+/* -------------------------------------------------------------- scroll bars */
+
+#define SB_W 14                    /* scroll bar thickness (px) */
+#define SB_MIN_THUMB 24.0f
+typedef struct { float r0, rlen, v0, vlen; } SbAxis;   /* scroll range start/length and visible start/length, world units */
+static int sb_drag = 0;                                 /* 0 none, 1 horizontal thumb, 2 vertical thumb being dragged */
+static float sb_grab = 0, sb_r0 = 0, sb_den = 0;        /* grab offset in the thumb; range frozen at the start of the drag */
+
+/* The scrollable range is the extent of the whole diagram plus some slack, joined with what is visible now (so panning
+ * past the diagram never leaves the bar without a thumb). */
+static void sb_axes(int W, int H, SbAxis *hx, SbAxis *vy)
+{
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, slack = 100.0f;
+    float vw = ((float)(W - PANEL_W) - SB_W)/cam.zoom, vh = ((float)(H - TB_H) - SB_W)/cam.zoom;
+    float vx = cam.x, vy_ = cam.y + (float)TB_H/cam.zoom;
+    int i;
+    for (i = 0; i < nE; i++) {
+        Rectangle b = elem_bounds(&E[i]);
+        if (b.x < x0) x0 = b.x;
+        if (b.y < y0) y0 = b.y;
+        if (b.x + b.width > x1) x1 = b.x + b.width;
+        if (b.y + b.height > y1) y1 = b.y + b.height;
+    }
+    if (!nE) { x0 = x1 = vx; y0 = y1 = vy_; }
+    x0 -= slack; y0 -= slack; x1 += slack; y1 += slack;
+    if (vx < x0) x0 = vx;
+    if (vx + vw > x1) x1 = vx + vw;
+    if (vy_ < y0) y0 = vy_;
+    if (vy_ + vh > y1) y1 = vy_ + vh;
+    hx->r0 = x0; hx->rlen = x1 - x0; hx->v0 = vx; hx->vlen = vw;
+    vy->r0 = y0; vy->rlen = y1 - y0; vy->v0 = vy_; vy->vlen = vh;
+}
+/* Thumb start (px from the start of the track) and length for a track `tl` px long. */
+static void sb_thumb(const SbAxis *a, float tl, float *ts, float *tlen)
+{
+    float len = fmaxf(SB_MIN_THUMB, tl*a->vlen/fmaxf(a->rlen, 1.0f)), den = a->rlen - a->vlen;
+    if (len > tl) len = tl;
+    *tlen = len;
+    *ts = den > 0.001f ? clampf((a->v0 - a->r0)/den, 0, 1)*(tl - len) : 0;
+}
+static Rectangle sb_track(int W, int H, int vertical)
+{
+    if (vertical) return (Rectangle){ (float)(W - PANEL_W - SB_W), (float)TB_H, SB_W, (float)(H - TB_H - SB_W) };
+    return (Rectangle){ 0, (float)(H - SB_W), (float)(W - PANEL_W - SB_W), SB_W };
+}
+static Rectangle sb_thumb_rect(int W, int H, const SbAxis *a, int vertical)
+{
+    Rectangle t = sb_track(W, H, vertical);
+    float ts, tlen, tl = vertical ? t.height : t.width;
+    sb_thumb(a, tl, &ts, &tlen);
+    if (vertical) return (Rectangle){ t.x, t.y + ts, t.width, tlen };
+    return (Rectangle){ t.x + ts, t.y, tlen, t.height };
+}
+/* Dragging the thumb, or clicking the track beside it (one page). Only when the mouse is not busy with something else. */
+static void sb_input(int W, int H, bool idle)
+{
+    SbAxis ax[2];
+    Vector2 m = GetMousePosition();
+    int k;
+    sb_axes(W, H, &ax[0], &ax[1]);
+    if (sb_drag) {
+        if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) { sb_drag = 0; return; }
+        {
+            int v = sb_drag == 2;
+            Rectangle t = sb_track(W, H, v), th = sb_thumb_rect(W, H, &ax[v], v);
+            float tl = v ? t.height : t.width, tlen = v ? th.height : th.width, movable = tl - tlen;
+            float pos = (v ? m.y - t.y : m.x - t.x) - sb_grab;
+            float f = movable > 0.5f ? clampf(pos/movable, 0, 1) : 0, nv = sb_r0 + f*sb_den;
+            if (v) cam.y = nv - (float)TB_H/cam.zoom; else cam.x = nv;
+            autofit = false; dirty = true;
+        }
+        return;
+    }
+    if (!idle || !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+    for (k = 0; k < 2; k++) {
+        Rectangle t = sb_track(W, H, k), th = sb_thumb_rect(W, H, &ax[k], k);
+        if (!CheckCollisionPointRec(m, t)) continue;
+        if (CheckCollisionPointRec(m, th)) {
+            sb_drag = k + 1; sb_grab = k ? m.y - th.y : m.x - th.x; sb_r0 = ax[k].r0; sb_den = ax[k].rlen - ax[k].vlen;
+        } else {                                                    /* the track: a page towards the click */
+            bool before = k ? m.y < th.y : m.x < th.x;
+            float d = (before ? -0.9f : 0.9f)*ax[k].vlen;
+            if (k) cam.y += d; else cam.x += d;
+            autofit = false; dirty = true;
+        }
+        return;
+    }
+}
+static void sb_draw(int W, int H)
+{
+    SbAxis ax[2];
+    Vector2 m = GetMousePosition();
+    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open;
+    int k;
+    sb_axes(W, H, &ax[0], &ax[1]);
+    DrawRectangle(W - PANEL_W - SB_W, H - SB_W, SB_W, SB_W, (Color){ 226, 226, 226, 255 });
+    for (k = 0; k < 2; k++) {
+        Rectangle t = sb_track(W, H, k), th = sb_thumb_rect(W, H, &ax[k], k);
+        bool full = ax[k].rlen - ax[k].vlen < 0.001f, hov = live && !full && CheckCollisionPointRec(m, th);
+        Color c = sb_drag == k + 1 ? (Color){ 110, 110, 110, 255 } : (hov ? (Color){ 140, 140, 140, 255 } : (Color){ 170, 170, 170, 255 });
+        DrawRectangleRec(t, (Color){ 238, 238, 238, 255 });
+        if (k) DrawLine((int)t.x, (int)t.y, (int)t.x, (int)(t.y + t.height), (Color){ 205, 205, 205, 255 });
+        else DrawLine(0, (int)t.y, (int)(t.x + t.width), (int)t.y, (Color){ 205, 205, 205, 255 });
+        if (!full) DrawRectangleRec((Rectangle){ th.x + 2, th.y + 2, th.width - 4, th.height - 4 }, c);
+    }
+}
+
 /* ------------------------------------------------------------------- tab bar */
 
 typedef struct { Rectangle r, x; } TabBox;
@@ -3006,6 +3113,28 @@ static int selftest(void)
         CHECK(E[rr].x + E[rr].pts[1].x == 70 && E[rr].y + E[rr].pts[1].y == 115);                              /* still on the left edge, mid height */
         CHECK(E[rr].x + E[rr].pts[0].x == 50 && E[rr].y + E[rr].pts[0].y == 125);                              /* free end did not move */
         clear_all();
+    }
+
+    /* scroll bars: range = diagram + slack joined with the view; thumb size and position follow the view */
+    {
+        SbAxis ha, va; float ts, tlen, tl = 1280.0f - PANEL_W - SB_W;
+        clear_all(); nglue = 0; sel_clear();
+        elem_add("UMLClass", 0, 0, 2000, 1000, "Big", 3);
+        cam.zoom = 1; cam.x = -100; cam.y = -(float)TB_H - 100;                                   /* view starts at the slack edge */
+        sb_axes(1280, 800, &ha, &va);
+        CHECK(fabsf(ha.r0 - (-100)) < 0.01f && fabsf(ha.rlen - 2200) < 0.01f && fabsf(ha.vlen - tl) < 0.01f);
+        sb_thumb(&ha, tl, &ts, &tlen);
+        CHECK(ts == 0 && fabsf(tlen - tl*tl/2200.0f) < 0.5f);                                       /* at the start; size = visible share */
+        cam.x = ha.r0 + ha.rlen - ha.vlen;                                                          /* scrolled to the far end */
+        sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
+        CHECK(fabsf(ts + tlen - tl) < 0.5f);
+        cam.x = 50000;                                                                              /* panned far away: the range grows, a thumb remains */
+        sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
+        CHECK(ha.r0 <= -100 && ha.r0 + ha.rlen >= 50000 + ha.vlen - 0.01f && tlen >= SB_MIN_THUMB && fabsf(ts + tlen - tl) < 0.5f);
+        cam.zoom = 0.1f; cam.x = -500; cam.y = -500;                                                /* diagram smaller than the view: nothing to scroll */
+        sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
+        CHECK(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
+        clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
     }
 
     /* inline formatting: only WHOLE lines, nested, like UMLet */
@@ -3655,7 +3784,8 @@ int main(int argc, char **argv)
     int shot_frame = 4;
     int max_frames = 0, frames = 0, a;
     bool bench = false;
-    float bench_zoom = 0;
+    float bench_zoom = 0, view_x = 0, view_y = 0, view_z = 1;
+    bool view_set = false;
     int W, H;
     RenderTexture2D rt;
     int drag = DM_NONE, drag_idx = -1, drag_pt = -1, rs_hx = 0, rs_hy = 0;
@@ -3708,6 +3838,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--zoom") && a + 1 < argc) bench_zoom = (float)atof(argv[++a]);
+        else if (!strcmp(argv[a], "--view") && a + 3 < argc) { view_set = true; view_x = (float)atof(argv[a + 1]); view_y = (float)atof(argv[a + 2]); view_z = (float)atof(argv[a + 3]); a += 3; }   /* test: start with this view */
         else if (open_path) { if (n_extra < MAX_TABS) extra_paths[n_extra++] = argv[a]; }      /* more files: one tab each */
         else open_path = argv[a];
     }
@@ -3750,6 +3881,7 @@ int main(int argc, char **argv)
         tab_switch(0);
     }
 
+    if (view_set) { cam.x = view_x; cam.y = view_y; cam.zoom = view_z; autofit = false; dirty = true; }
     if (bench && bench_zoom > 0) autofit = false;   /* keep the requested zoom across window resizes */
 
     if (export_cli) {                                   /* headless-style export for scripts/tests */
@@ -3819,8 +3951,9 @@ int main(int argc, char **argv)
 
         while (GetKeyPressed() != 0) stat_keys++;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) stat_clicks++;
-        if (!modal && !file_menu_open) tabs_input(W);
-        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W);
+        if (!modal && !file_menu_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
+        else sb_drag = 0;
+        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag;
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
         shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -3893,7 +4026,13 @@ int main(int argc, char **argv)
 
         /* ---- mouse on canvas ---- */
         if (in_canvas && drag == DM_NONE) {
-            float wheel = GetMouseWheelMove();
+            Vector2 wv = GetMouseWheelMoveV();
+            float wheel = wv.y;
+            if (wv.x != 0 || (shift && wheel != 0)) {                   /* sideways scrolling: trackpad / tilt wheel, or Shift+wheel */
+                float dx = wv.x != 0 ? wv.x : wheel;
+                cam.x -= dx*60.0f/cam.zoom; autofit = false; dirty = true;
+                wheel = 0;
+            }
             if (wheel != 0) {
                 Vector2 before = to_world(m);
                 autofit = false;
@@ -4100,6 +4239,7 @@ int main(int argc, char **argv)
         if (modal) GuiLock(); else GuiUnlock();                       /* raygui widgets below a dialog must not react */
         draw_panel(W, H);
         draw_palette(W, H);
+        sb_draw(W, H);
         DrawRectangle(0, 0, W, TOOL_H, (Color){ 235, 235, 235, 255 });
         tabs_draw(W);
         if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) file_menu_open = !file_menu_open;
@@ -4134,7 +4274,7 @@ int main(int argc, char **argv)
             draw_elem(&g);
         }
         if (GetTime() < status_until && status[0])
-            text_draw(status, (Vector2){ 10, (float)(H - 24) }, 18, (Color){ 0, 100, 0, 255 });
+            text_draw(status, (Vector2){ 10, (float)(H - 24 - SB_W) }, 18, (Color){ 0, 100, 0, 255 });
         GuiUnlock();
         if (file_menu_open && !modal) menu_draw(ui_now);
         if (dlg.mode != DLG_NONE) {                                    /* the dialog; a prompt on top of it blocks it */
@@ -4166,6 +4306,8 @@ int main(int argc, char **argv)
     }
     if (exit_save) {                                       /* test hook */
         save_uxf(exit_save);
+        {   char vp[1100]; FILE *vf; snprintf(vp, sizeof vp, "%s.view", exit_save);          /* the view at exit: x y zoom */
+            vf = fopen(vp, "w"); if (vf) { fprintf(vf, "%.3f %.3f %.4f\n", cam.x, cam.y, cam.zoom); fclose(vf); } }
         fprintf(stderr, "history: %d states, at %d, modified=%d\n", nhist, hcur, (int)modified);
         fprintf(stderr, "events: keys=%d clicks=%d\n", stat_keys, stat_clicks);
     }
