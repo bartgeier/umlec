@@ -12496,6 +12496,8 @@ typedef struct {
     int stype;                   /* SpecialType, from `type=` of UMLSpecialState */
     float lw;
     int halign;                  /* 0 left, 1 center, 2 right */
+    bool halign_set;             /* halign= was given: it then holds for the whole element (otherwise states and classes switch to left after the first `--`) */
+    int valign;                  /* 0 top, 1 center, 2 bottom (UMLet: states / use cases default to center, the rest to top) */
     int etx_off[4], etx_len[4];  /* relation end texts m1 m2 r1 r2: where the value is in `text` (len 0 = none) */
     short epx[5], epy[5];        /* their displacements (m1pos= m2pos= r1pos= r2pos=) and that of the middle text (cpos=) */
     unsigned char cbase;         /* cbase= for the middle text: 1 up, 2 down, 4 right, 8 left */
@@ -12709,6 +12711,8 @@ static void parse_style(Elem *e)
     e->ltok = e->rtok = 0; e->stype = ST_NONE;
     memset(e->etx_off, 0, sizeof e->etx_off); memset(e->etx_len, 0, sizeof e->etx_len); memset(e->epx, 0, sizeof e->epx); memset(e->epy, 0, sizeof e->epy); e->cbase = 0;
     e->halign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
+    e->valign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
+    e->halign_set = false;
 
     for (;;) {
         const char *nl = strchr(p, '\n');
@@ -12758,7 +12762,8 @@ static void parse_style(Elem *e)
                 else if (!strncmp(v, "flow_final", 10)) e->stype = ST_FLOWFINAL;
                 else if (!strncmp(v, "history", 7)) e->stype = ST_HISTORY;
             }
-            else if (kl == 6 && !strncmp(p, "halign", 6)) e->halign = !strncmp(v, "center", 6) ? 1 : (!strncmp(v, "right", 5) ? 2 : 0);
+            else if (kl == 6 && !strncmp(p, "halign", 6)) { e->halign = !strncmp(v, "center", 6) ? 1 : (!strncmp(v, "right", 5) ? 2 : 0); e->halign_set = true; }
+            else if (kl == 6 && !strncmp(p, "valign", 6)) { if (!strncmp(v, "top", 3)) e->valign = 0; else if (!strncmp(v, "center", 6)) e->valign = 1; else if (!strncmp(v, "bottom", 6)) e->valign = 2; }
         } else {
             Ln *l = &e->ln[e->nln++];
             l->off = (int)(p - e->text); l->len = len; l->divider = 0; l->underline = l->bold = l->italic = 0;
@@ -13526,6 +13531,15 @@ static Rectangle elem_extent(Elem *e)
     return b;
 }
 
+/* Top of the text block inside an element for valign (0 top, 1 center, 2 bottom). UMLet: the first baseline is Hmax + 5 (top),
+ * Hmax + (h - block)/2 (center) or Hmax + h - block - Hmax/4 (bottom); with our line boxes that is the value returned. */
+static float text_block_top(int valign, float ry, float rh, float total, float z)
+{
+    if (valign == 1) return ry + (rh - total)/2;
+    if (valign == 2) return ry + rh - total - (LINE_H - 3.0f)/4.0f*z;
+    return ry + 5.5f*z;
+}
+
 static void draw_elem(Elem *e)
 {
     float z = cam.zoom;
@@ -13607,11 +13621,11 @@ static void draw_elem(Elem *e)
              * and just leaves 10 units. */
             float size = FONT_W*z, lh = LINE_H*z, y = ry + 5.5f*z;
             int i, section = 0, seen_text = 0;
-            if (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) {
+            if (e->valign != 0) {                                                 /* valign=center / bottom (UMLet's TextPrintFacet) */
                 float total = 0;
                 int any = 0;
                 for (i = 0; i < e->nln; i++) { if (e->ln[i].divider) total += any ? 5.0f*z : 10.0f*z; else { total += lh; any = 1; } }
-                y = ry + (rh - total)/2;
+                y = text_block_top(e->valign, ry, rh, total, z);
             }
             for (i = 0; i < e->nln; i++) {
                 const Ln *l = &e->ln[i];
@@ -13623,7 +13637,8 @@ static void draw_elem(Elem *e)
                     section++;
                 } else {
                     seen_text = 1;
-                    int al = (e->classHeader && section == 0) ? 1 : e->halign;
+                    int al = e->halign;                           /* UMLet: classes and states are centered until the first `--`, then left, unless halign= is given */
+                    if (!e->halign_set) { if (e->classHeader) al = section == 0 ? 1 : 0; else if (e->shape == SH_ROUND && section > 0) al = 0; }
                     draw_text_line(e, l, rx, rw, y, size, al);
                     y += lh;
                 }
@@ -15753,6 +15768,34 @@ static int selftest(void)
         sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
         CHECK(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
         clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
+    }
+
+    /* valign / halign: defaults per shape, explicit values, and the vertical start of the text block */
+    {
+        int c, st, bx; const char *t;
+        clear_all(); nglue = 0; sel_clear();
+        t = "S"; st = elem_add("UMLState", 0, 0, 100, 60, t, 1); parse_style(&E[st]);
+        CHECK(E[st].valign == 1 && E[st].halign == 1);                                              /* states: centered both ways */
+        t = "C"; c = elem_add("UMLClass", 0, 0, 100, 60, t, 1); parse_style(&E[c]);
+        CHECK(E[c].valign == 0 && E[c].halign == 0);                                                /* classes: top-left */
+        t = "N"; bx = elem_add("UMLNote", 0, 0, 100, 60, t, 1); parse_style(&E[bx]);
+        CHECK(E[bx].valign == 0 && E[bx].halign == 0);
+        CHECK(!E[st].halign_set);
+        t = "S\nhalign=center"; text_set(&E[st], t, (int)strlen(t)); parse_style(&E[st]);
+        CHECK(E[st].halign_set && E[st].halign == 1);                                               /* explicit: holds after the separators too */
+        t = "S\nvalign=top\nhalign=left"; text_set(&E[st], t, (int)strlen(t)); parse_style(&E[st]);
+        CHECK(E[st].valign == 0 && E[st].halign == 0 && E[st].nln == 1);                            /* the lines are properties, not text */
+        t = "S\nvalign=bottom\nhalign=right"; text_set(&E[st], t, (int)strlen(t)); parse_style(&E[st]);
+        CHECK(E[st].valign == 2 && E[st].halign == 2);
+        t = "C\nvalign=center"; text_set(&E[c], t, (int)strlen(t)); parse_style(&E[c]);
+        CHECK(E[c].valign == 1 && E[c].halign == 0);                                                /* works on any element */
+        t = "C\nvalign=sideways"; text_set(&E[c], t, (int)strlen(t)); parse_style(&E[c]);
+        CHECK(E[c].valign == 0);                                                                    /* unknown value: ignored */
+        CHECK(fabsf(text_block_top(0, 100, 60, 30, 1) - 105.5f) < 0.01f);
+        CHECK(fabsf(text_block_top(1, 100, 60, 30, 1) - 115.0f) < 0.01f);
+        CHECK(fabsf(text_block_top(2, 100, 60, 30, 1) - (100 + 60 - 30 - (LINE_H - 3)/4)) < 0.01f);
+        CHECK(fabsf(text_block_top(2, 100, 60, 30, 2) - (100 + 60 - 30 - (LINE_H - 3)/2)) < 0.01f);   /* scales with the zoom */
+        clear_all();
     }
 
     /* arrow end texts (m1 m2 r1 r2) and their parsing, placed by UMLet's formulas */

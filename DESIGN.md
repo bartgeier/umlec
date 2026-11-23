@@ -534,3 +534,17 @@ and `cpos=` for the middle text, each |value| <= 200) and `cbase=` (u d r l, two
 - Verified against UMLet's own export only for one case (horizontal arrow going right, m2, in `diagrams.uxf`); the other directions, roles,
   `cbase` and the `pos` keys follow the source and are covered by selftests of the formulas, not by a reference image.
 - Not done: the middle text's arrow characters (`< text`, `text >` become triangles in UMLet; our font subset has no such glyphs), `c=`.
+
+## 14. Text alignment: halign and valign (2026-11-23)
+
+From UMLet's source (`HorizontalAlignFacet`, `VerticalAlignFacet`, `TextPrintFacet`, `Settings*`):
+- `halign=left|center|right`, `valign=top|center|bottom` on any element (unknown values are ignored).
+- Defaults: states, use cases, special states: centered both ways; notes and text: left/top; classes: top, header centered.
+- Classes and states switch to LEFT after the first `--` separator unless `halign=` is given (then it holds for the whole element). Before this
+  change classes did this by a hard-coded rule and states did not; `halign_set` in `Elem` now decides. Verified on `diagrams.uxf`: the
+  `entry:` line of a state is left-aligned in UMLet and now in ours (x/y of the glyphs equal to the pixel).
+- Vertical: first baseline at Hmax + 5 (top), Hmax + (h - block)/2 (center), Hmax + h - block - Hmax/4 (bottom); `text_block_top()` is that
+  in our line-box terms (top: 5.5 below the edge). `block` = lines at LINE_H plus 5 per divider (10 for a leading one).
+- Tests: selftest (defaults, explicit values, formula). The center default was already right; `valign=top` on a state in the sample matches UMLet's rule lines;
+  `valign=bottom` follows the formula and is not compared with a UMLet picture.
+- Not done: word wrap, `fontsize=` and the other text keys.
