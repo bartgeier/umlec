@@ -109,6 +109,16 @@ scenarios = {
      lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48 and z == 1, "view after dragging the empty sheet 100 px up-left: %s")),
  "ctrl_drag_empty_sheet_does_not_pan": lambda: run("ctrl_drag_empty_sheet_does_not_pan", {}, FR, ["drag 400 400 300 300 ctrl", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: x == 0 and y == -72, "view after Ctrl+drag (a selection rectangle): %s")),
+ "rightclick_layer_plus": lambda: run("rightclick_layer_plus", {}, FR, ["rclick 140 174", "wait 500", "click 235 223", "wait 600"],     # Shape; menu row "Layer +1"
+     lambda tmp, out, t: (sum("layer=1" in x for x in texts(out)) == 1 and sum("layer=" in x for x in texts(out)) == 1 and any(x.startswith("Shape") and "layer=1" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "rightclick_layer_minus_twice": lambda: run("rightclick_layer_minus_twice", {}, FR, ["rclick 140 174", "wait 400", "click 235 253", "wait 400", "rclick 140 174", "wait 400", "click 235 253", "wait 600"],
+     lambda tmp, out, t: (any(x.startswith("Shape") and "layer=-2" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "rightclick_escape_changes_nothing": lambda: run("rightclick_escape_changes_nothing", {}, FR, ["rclick 140 174", "wait 500", "key Escape", "wait 500"],
+     lambda tmp, out, t: (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "rightclick_empty_sheet_no_menu": lambda: run("rightclick_empty_sheet_no_menu", {}, FR, ["rclick 400 400", "wait 400", "click 495 449", "wait 500"],     # where a menu row would be
+     lambda tmp, out, t: (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "rightdrag_pans_no_menu": lambda: run("rightdrag_pans_no_menu", {}, FR, ["rdrag 400 400 300 300", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48, "view after right-drag: %s")),
 }
 
 if __name__ == "__main__":

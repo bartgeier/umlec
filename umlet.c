@@ -148,6 +148,7 @@ static void classify(Elem *e)
 static int elem_add(const char *id, float x, float y, float w, float h, const char *txt, int tlen)
 {
     Elem *e;
+    while (tlen > 0 && txt[tlen - 1] == '\0') tlen--;            /* a length that counts the terminating NUL must not leave one inside the text */
     if (nE == capE) { capE = capE ? capE*2 : 256; E = xrealloc(E, capE*sizeof(Elem)); }
     e = &E[nE];
     memset(e, 0, sizeof *e);
@@ -2721,6 +2722,82 @@ static void menu_draw(double now)
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) file_menu_open = false;
 }
 
+/* ------------------------------------------------------- right-click menu */
+
+/* UMLet keeps the layer of an element in a `layer=N` line of its text; the right-click menu raises / lowers it.
+ * An existing line is replaced in place (a repeated one is dropped), otherwise a new line is appended. */
+static void elem_set_layer(Elem *e, int layer)
+{
+    char line[40]; int ll = snprintf(line, sizeof line, "layer=%d", layer);
+    char *out = xrealloc(NULL, (size_t)e->tlen + (size_t)ll + 4);
+    int n = 0, p = 0; bool done = false;
+    while (p < e->tlen) {
+        int q = p; bool last;
+        while (q < e->tlen && e->text[q] != '\n') q++;
+        last = q >= e->tlen;
+        if (q - p >= 6 && !strncmp(e->text + p, "layer=", 6)) {
+            if (!done) { memcpy(out + n, line, (size_t)ll); n += ll; done = true; if (!last) out[n++] = '\n'; }
+            /* else: a second layer line is dropped */
+        } else {
+            memcpy(out + n, e->text + p, (size_t)(q - p)); n += q - p;
+            if (!last) out[n++] = '\n';
+        }
+        p = q + 1;
+    }
+    if (!done) {
+        if (n > 0 && out[n - 1] != '\n') out[n++] = '\n';
+        memcpy(out + n, line, (size_t)ll); n += ll;
+    }
+    text_set(e, out, n);
+    free(out);
+}
+static bool ctx_open = false;
+static Vector2 ctx_pos;
+static bool pan_right = false;          /* the current pan started with the right button: a click without movement opens the menu */
+static Vector2 pan_press;
+static float pan_moved = 0;
+static void ctx_try_open(Vector2 screen)
+{
+    int hit = hit_test(to_world(screen));
+    if (hit < 0) return;
+    if (!E[hit].sel) { sel_clear(); E[hit].sel = true; }
+    ctx_open = true; ctx_pos = screen; dirty = true;
+}
+/* Raise (+1) or lower (-1) the layer of every selected element. */
+static void layer_shift(int delta)
+{
+    int i, n = 0;
+    for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); elem_set_layer(&E[i], E[i].layer + delta); n++; }
+    if (n) { touch(); dirty = true; title_dirty = true; }
+}
+static void ctx_draw(int W, int H)
+{
+    enum { ROW = 30 };
+    float mw = 190, mh = 3.0f*ROW + 8;
+    Rectangle mr = { ctx_pos.x, ctx_pos.y, mw, mh };
+    Vector2 m = GetMousePosition();
+    int i, pick = -1, cnt = sel_count(), shown = -1;
+    for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); shown = E[i].layer; break; }
+    if (mr.x + mw > (float)W) mr.x = (float)W - mw - 2;
+    if (mr.y + mh > (float)H) mr.y = (float)H - mh - 2;
+    DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
+    DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
+    text_draw(cnt == 1 ? TextFormat("Layer: %d", shown) : TextFormat("%d elements", cnt), (Vector2){ mr.x + 10, mr.y + 9 }, 17, GRAY);
+    DrawLine((int)mr.x + 4, (int)(mr.y + 4 + ROW), (int)(mr.x + mw - 4), (int)(mr.y + 4 + ROW), (Color){ 220, 220, 220, 255 });
+    for (i = 0; i < 2; i++) {
+        Rectangle row = { mr.x + 4, mr.y + 4 + (float)(i + 1)*ROW, mw - 8, ROW };
+        bool hover = CheckCollisionPointRec(m, row);
+        if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
+        text_draw(i == 0 ? "Layer +1" : "Layer -1", (Vector2){ row.x + 10, row.y + 5 }, 18, BLACK);
+        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) pick = i;
+    }
+    if (pick >= 0) { ctx_open = false; layer_shift(pick == 0 ? 1 : -1); return; }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
+        if (!CheckCollisionPointRec(m, mr)) ctx_open = false;          /* a click elsewhere only closes the menu */
+        else if (!CheckCollisionPointRec(m, (Rectangle){ mr.x + 4, mr.y + 4 + ROW, mw - 8, 2.0f*ROW })) ctx_open = false;
+    }
+}
+
 /* -------------------------------------------------------------- scroll bars */
 
 #define SB_W 14                    /* scroll bar thickness (px) */
@@ -3133,6 +3210,39 @@ static int selftest(void)
         sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
         CHECK(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
         clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
+    }
+
+    /* right-click layer menu: edits the layer= line of the element text */
+    {
+        {   int z = elem_add("UMLClass", 0, 0, 10, 10, "A\nB", 4);                                  /* length including the NUL: no NUL stays in the text */
+            CHECK(E[z].tlen == 3 && strlen(E[z].text) == 3); clear_all(); }
+        int d, rl; const char *t1 = "A\n--\nx", *t2 = "A\nlayer=3\n--\nx";
+        clear_all(); nglue = 0; sel_clear();
+        d = elem_add("UMLClass", 0, 0, 100, 50, t1, (int)strlen(t1)); parse_style(&E[d]);
+        CHECK(E[d].layer == 0 && E[d].nln == 3);
+        layer_shift(0); CHECK(E[d].layer == 0);                                                    /* nothing selected: nothing happens */
+        E[d].sel = true;
+        layer_shift(1);
+        parse_style(&E[d]);
+        CHECK(!strcmp(E[d].text, "A\n--\nx\nlayer=1") && E[d].layer == 1 && E[d].nln == 3);        /* appended; no visible text line added */
+        layer_shift(1); parse_style(&E[d]);
+        CHECK(!strcmp(E[d].text, "A\n--\nx\nlayer=2") && E[d].layer == 2);                          /* replaced, not repeated */
+        layer_shift(-1); layer_shift(-1); layer_shift(-1); parse_style(&E[d]);
+        CHECK(E[d].layer == -1 && strstr(E[d].text, "layer=-1") && !strstr(E[d].text, "layer=0"));  /* below the default layer */
+        text_set(&E[d], t2, (int)strlen(t2)); parse_style(&E[d]); CHECK(E[d].layer == 3);
+        layer_shift(-3); parse_style(&E[d]);
+        CHECK(!strcmp(E[d].text, "A\nlayer=0\n--\nx") && E[d].layer == 0);                          /* replaced in place */
+        {   const char *t3 = "A\nlayer=1\nlayer=2\nx\n"; text_set(&E[d], t3, (int)strlen(t3));
+            layer_shift(1); parse_style(&E[d]);
+            CHECK(!strcmp(E[d].text, "A\nlayer=3\nx\n") && E[d].layer == 3); }                       /* a repeated line is dropped (UMLet uses the last: 2 -> 3) */
+        text_set(&E[d], "", 0); layer_shift(2); CHECK(!strcmp(E[d].text, "layer=2"));                /* empty text: just the line */
+        rl = elem_add("Relation", 0, 100, 50, 20, "lt=->", 5); parse_pts(&E[rl], "0;10;50;10"); parse_style(&E[rl]);
+        CHECK(E[rl].layer == 1);
+        sel_clear(); E[rl].sel = true; layer_shift(1); parse_style(&E[rl]);
+        CHECK(E[rl].layer == 2 && strstr(E[rl].text, "layer=2"));                                    /* arrows start at layer 1 */
+        sel_clear(); E[d].sel = E[rl].sel = true; layer_shift(-1); parse_style(&E[d]); parse_style(&E[rl]);
+        CHECK(E[d].layer == 1 && E[rl].layer == 1);                                                  /* the whole selection moves together */
+        clear_all();
     }
 
     /* inline formatting: only WHOLE lines, nested, like UMLet */
@@ -3949,9 +4059,10 @@ int main(int argc, char **argv)
 
         while (GetKeyPressed() != 0) stat_keys++;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) stat_clicks++;
-        if (!modal && !file_menu_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
+        if (modal) ctx_open = false;
+        if (!modal && !file_menu_open && !ctx_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
         else sb_drag = 0;
-        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag;
+        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag && !ctx_open;
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
         shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -4000,7 +4111,8 @@ int main(int argc, char **argv)
             tab_switch((cur_tab + (back ? ntabs - 1 : 1)) % ntabs); sc = sel_count();
         }
         if (IsKeyPressed(KEY_ESCAPE)) {
-            if (ed_focus) ed_focus = false; else { sel_clear(); dirty = true; }
+            if (ctx_open) ctx_open = false;
+            else if (ed_focus) ed_focus = false; else { sel_clear(); dirty = true; }
         }
 
         /* ---- editor / keyboard ---- */
@@ -4043,6 +4155,7 @@ int main(int argc, char **argv)
             if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE) ||
                 (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && IsKeyDown(KEY_SPACE))) {
                 drag = DM_PAN;
+                pan_right = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT); pan_press = m; pan_moved = 0;
             } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 int hit;
                 bool consumed = false;                       /* press already handled by an arrow handle */
@@ -4116,9 +4229,13 @@ int main(int argc, char **argv)
         if (drag != DM_NONE) {
             if (drag == DM_PAN) {
                 Vector2 d = GetMouseDelta();
-                autofit = false;
-                cam.x -= d.x/cam.zoom; cam.y -= d.y/cam.zoom; dirty = true;
-                if (!(IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_LEFT))) drag = DM_NONE;
+                pan_moved += fabsf(d.x) + fabsf(d.y);
+                if (pan_moved >= 4.0f || !pan_right) { autofit = false; cam.x -= d.x/cam.zoom; cam.y -= d.y/cam.zoom; dirty = true; }   /* a right click that stays put must not nudge the sheet */
+                if (!(IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_LEFT))) {
+                    drag = DM_NONE;
+                    if (pan_right && pan_moved < 4.0f) ctx_try_open(pan_press);                  /* right click without moving: the context menu */
+                    pan_right = false;
+                }
             } else if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
                 if (drag == DM_RUBBER) {
                     rubber_select(rb, rb_cross);
@@ -4226,7 +4343,7 @@ int main(int argc, char **argv)
             dirty = true;
         }
 
-        if (file_menu_open || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
+        if (file_menu_open || ctx_open || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
         if (dirty || title_dirty || want_export > 0 || drag != DM_NONE || pal_drag >= 0) act = true;
         if (act) { last_activity = GetTime(); shown_fps = GetFPS(); }
         if (dirty) { render_scene(rt, W, H); dirty = false; if (bench) bench_vis += vis_count; }
@@ -4279,6 +4396,7 @@ int main(int argc, char **argv)
             text_draw(status, (Vector2){ 10, (float)(H - 24 - SB_W) }, 18, (Color){ 0, 100, 0, 255 });
         GuiUnlock();
         if (file_menu_open && !modal) menu_draw(ui_now);
+        if (ctx_open && !modal) ctx_draw(W, H);
         if (dlg.mode != DLG_NONE) {                                    /* the dialog; a prompt on top of it blocks it */
             if (mbox.kind != MSG_NONE) GuiLock();
             dlg_draw(W, H, ui_now, mbox.kind == MSG_NONE);

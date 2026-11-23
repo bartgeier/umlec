@@ -9,6 +9,7 @@
  *   key KEYSYM [ctrl] [shift]    e.g. key o ctrl / key Return / key Escape
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
  *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N
+ *   rclick X Y | rdrag X1 Y1 X2 Y2   the same with the RIGHT button
  *   wheel up|down [ctrl|shift]   one wheel notch over the canvas centre
  *   drag X1 Y1 X2 Y2 [ctrl|shift]  press at 1, move in steps, release at 2 (left button), optionally with a modifier key held
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
@@ -46,12 +47,13 @@ static void send_motion(int x, int y)
     e.xmotion.x = x; e.xmotion.y = y; e.xmotion.same_screen = True;
     XSendEvent(d, w, True, PointerMotionMask, &e); XFlush(d); usleep(60000);
 }
+static int cur_btn = Button1;                /* which button send_button() uses */
 static void send_button(int x, int y, int press)
 {
     XEvent e; memset(&e, 0, sizeof e);
     e.xbutton.type = press ? ButtonPress : ButtonRelease; e.xbutton.display = d; e.xbutton.window = w; e.xbutton.root = DefaultRootWindow(d);
-    e.xbutton.x = x; e.xbutton.y = y; e.xbutton.button = Button1; e.xbutton.same_screen = True;
-    e.xbutton.state = press ? 0 : Button1Mask;
+    e.xbutton.x = x; e.xbutton.y = y; e.xbutton.button = cur_btn; e.xbutton.same_screen = True;
+    e.xbutton.state = press ? 0 : (cur_btn == Button3 ? Button3Mask : Button1Mask);
     XSendEvent(d, w, True, press ? ButtonPressMask : ButtonReleaseMask, &e); XFlush(d); usleep(70000);
 }
 static void click(int x, int y, int n)
@@ -146,6 +148,19 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "click") || !strcmp(cmd, "dblclick")) {
             a1 = strtok(NULL, " "); a2 = strtok(NULL, " \r\n"); sync_size();
             click(expr(a1), expr(a2), !strcmp(cmd, "dblclick") ? 2 : 1);
+        }
+        else if (!strcmp(cmd, "rclick")) {
+            a1 = strtok(NULL, " "); a2 = strtok(NULL, " \r\n"); sync_size();
+            cur_btn = Button3; click(expr(a1), expr(a2), 1); cur_btn = Button1;
+        }
+        else if (!strcmp(cmd, "rdrag")) {
+            char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;
+            sync_size(); x1 = expr(b1); y1 = expr(b2); x2 = expr(b3); y2 = expr(b4);
+            cur_btn = Button3;
+            send_motion(x1, y1); send_button(x1, y1, 1);
+            for (i = 1; i <= 10; i++) send_motion(x1 + (x2 - x1)*i/10, y1 + (y2 - y1)*i/10);
+            send_button(x2, y2, 0); usleep(150000);
+            cur_btn = Button1;
         }
         else if (!strcmp(cmd, "wheel")) {
             char *dir = strtok(NULL, " \r\n"), *mod = strtok(NULL, " \r\n"); XEvent e; int x, y;

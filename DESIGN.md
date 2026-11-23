@@ -501,3 +501,16 @@ Like UMLet: a plain left-drag on empty sheet PANS the sheet (a plain click there
 rectangle (left-to-right: fully inside, right-to-left: touching; the earlier selection is kept). Right/middle drag and Space+drag still pan.
 Tests: `drag_empty_sheet_pans`, `ctrl_drag_empty_sheet_does_not_pan` (`drag ... [ctrl|shift]` in `tools/xsend_script.c`).
 Seen once: the very first scenario of a test run failed and passed on rerun (twice now, with different scenarios); cause not found.
+
+## 12. Right-click layer menu (2026-11-23)
+
+Right-click (press and release without moving) on an element opens a small menu: a header ("Layer: N", or "N elements" for a multi-selection)
+and **Layer +1** / **Layer -1**. The element under the pointer becomes selected if it was not; the choice applies to the whole selection.
+- The layer is stored the UMLet way: in a `layer=N` line of the element text (`elem_set_layer`): an existing line is replaced in place (a
+  repeated one dropped), otherwise a line is appended. Effective current value = parsed layer (0, arrows 1). One undo step.
+- Right-DRAG still pans (a right click that moves < 4 px does not nudge the sheet). A right click on empty sheet opens nothing.
+- Esc or a click elsewhere closes the menu (that click does nothing else).
+- Found on the way: the built-in sample elements were created with a text length that included the terminating NUL; `elem_add` now drops
+  trailing NULs from the length.
+- Tests: selftest (text edits, defaults, multi-selection) and 5 UI scenarios (`rightclick_*`, `rightdrag_pans_no_menu`; `rclick`/`rdrag` in the helper).
+- Not done: other UMLet context entries (copy/paste/delete/...), a menu for several different layers shows the first element's layer.
