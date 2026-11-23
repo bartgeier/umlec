@@ -12496,6 +12496,9 @@ typedef struct {
     int stype;                   /* SpecialType, from `type=` of UMLSpecialState */
     float lw;
     int halign;                  /* 0 left, 1 center, 2 right */
+    int etx_off[4], etx_len[4];  /* relation end texts m1 m2 r1 r2: where the value is in `text` (len 0 = none) */
+    short epx[5], epy[5];        /* their displacements (m1pos= m2pos= r1pos= r2pos=) and that of the middle text (cpos=) */
+    unsigned char cbase;         /* cbase= for the middle text: 1 up, 2 down, 4 right, 8 left */
     int ltok, rtok;              /* relation end symbols: 0 none,1 open,2 hollow tri,3 filled tri,4 hollow dia,5 filled dia */
 } Elem;
 
@@ -12633,7 +12636,7 @@ static void parse_pts(Elem *e, const char *s)
 static const char *PROP_KEYS[] = {
     "lt", "bg", "fg", "lw", "type", "halign", "valign", "layer", "group", "transparency",
     "fontsize", "fontfamily", "customelement", "title", "tick", "symbol", "obj", "m1", "m2",
-    "m1pos", "m2pos", "r1", "r2", "r1pos", "r2pos", "template", "colors", "style", "autoresize",
+    "m1pos", "m2pos", "r1", "r2", "r1pos", "r2pos", "cpos", "cbase", "template", "colors", "style", "autoresize",
     NULL
 };
 static bool is_prop(const char *s, int n, int *keylen)
@@ -12704,6 +12707,7 @@ static void parse_style(Elem *e)
     e->layer = (e->kind == K_REL) ? 1 : 0;                       /* arrows default to layer 1, everything else to 0 */
     bg_c = WHITE; bg_alpha = 0; bg_default = true;
     e->ltok = e->rtok = 0; e->stype = ST_NONE;
+    memset(e->etx_off, 0, sizeof e->etx_off); memset(e->etx_len, 0, sizeof e->etx_len); memset(e->epx, 0, sizeof e->epx); memset(e->epy, 0, sizeof e->epy); e->cbase = 0;
     e->halign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
 
     for (;;) {
@@ -12730,6 +12734,20 @@ static void parse_style(Elem *e)
                 if (t >= 0 && t <= 100 && vl > 0) { bg_alpha = (int)(255.0 - t*2.55); bg_default = false; }
             }
             else if (kl == 5 && !strncmp(p, "layer", 5)) { if (vl > 0) e->layer = atoi(v); }
+            else if (e->kind == K_REL && kl == 2 && (p[0] == 'm' || p[0] == 'r') && (p[1] == '1' || p[1] == '2')) {          /* end texts */
+                int slot = (p[0] == 'r' ? 2 : 0) + (p[1] - '1');
+                e->etx_off[slot] = (int)(v - e->text); e->etx_len[slot] = vl;
+            }
+            else if (e->kind == K_REL && ((kl == 5 && p[2] == 'p') || (kl == 4 && p[0] == 'c')) && !strncmp(p + kl - 3, "pos", 3)) {   /* m1pos= ... cpos= : "dx,dy", at most 200 */
+                int slot = kl == 4 ? 4 : (p[0] == 'r' ? 2 : 0) + (p[1] - '1');
+                int dx = atoi(v); const char *cm = memchr(v, ',', (size_t)vl);
+                if (cm && abs(dx) <= 200 && abs(atoi(cm + 1)) <= 200) { e->epx[slot] = (short)dx; e->epy[slot] = (short)atoi(cm + 1); }
+            }
+            else if (e->kind == K_REL && kl == 5 && !strncmp(p, "cbase", 5)) {                                              /* u d r l, at most two, no opposite pairs */
+                int k2; unsigned char m = 0;
+                for (k2 = 0; k2 < vl; k2++) m |= v[k2] == 'u' ? 1 : v[k2] == 'd' ? 2 : v[k2] == 'r' ? 4 : v[k2] == 'l' ? 8 : 0;
+                if (!((m & 3) == 3) && !((m & 12) == 12)) e->cbase = m;
+            }
             else if (kl == 2 && !strncmp(p, "fg", 2)) { Color c; e->fg = color_lookup(v, vl, &c) && c.a ? c : BLACK; }
             else if (kl == 2 && !strncmp(p, "lw", 2)) { e->lw = (float)atof(v); if (e->lw < 1) e->lw = 1; }
             else if (kl == 4 && !strncmp(p, "type", 4)) {
@@ -12788,7 +12806,7 @@ static Rectangle elem_bounds(const Elem *e)
 static Rectangle elem_cull_bounds(const Elem *e)
 {
     Rectangle b = elem_bounds(e);
-    if (e->kind == K_REL && e->nln > 0) { b.x -= 300; b.y -= 150; b.width += 600; b.height += 300; }
+    if (e->kind == K_REL && (e->nln > 0 || e->etx_len[0] || e->etx_len[1] || e->etx_len[2] || e->etx_len[3])) { b.x -= 300; b.y -= 150; b.width += 600; b.height += 300; }
     return b;
 }
 
@@ -12859,12 +12877,13 @@ static float sxf(float wx) { return (wx - cam.x)*cam.zoom; }
 static float syf(float wy) { return (wy - cam.y)*cam.zoom; }
 static Vector2 to_world(Vector2 s) { return (Vector2){ s.x/cam.zoom + cam.x, s.y/cam.zoom + cam.y }; }
 
+static Rectangle elem_extent(Elem *e);
 static void fit_all(int W, int H)
 {
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, aw, ah, z; int i;
     if (!nE) { cam.x = -40; cam.y = -(float)TB_H/1 - 40; cam.zoom = 1; dirty = true; return; }
     for (i = 0; i < nE; i++) {
-        Rectangle b = elem_bounds(&E[i]);
+        Rectangle b = elem_extent(&E[i]);
         if (b.x < x0) x0 = b.x;
         if (b.y < y0) y0 = b.y;
         if (b.x + b.width > x1) x1 = b.x + b.width;
@@ -13419,9 +13438,92 @@ static void draw_relation_text(const Elem *e)
         w = text_w_s(buf, size, style);
         if (horizontal) { bx = (sxf(cx) - w/2); by = syf(cy) + (float)k*pitch - 4.0f*z; }
         else            { bx = sxf(cx) + 4.0f*z; by = syf(cy) + (float)k*pitch - (float)nlines*pitch/2 + pitch; }
+        if (e->cbase) {                                                          /* cbase=: u d r l put the text beside the middle of the line */
+            bx = sxf(cx) - w/2;
+            if (e->cbase & 4) bx = sxf(cx) + 4.0f*z;
+            if (e->cbase & 8) bx = sxf(cx) - 4.0f*z - w;
+            if (e->cbase & 1) by = syf(cy) + (float)k*pitch - (float)nlines*pitch/2;
+            if (e->cbase & 2) by = syf(cy) + (float)k*pitch + 4.0f*z + pitch;
+        }
+        bx += (float)e->epx[4]*z; by += (float)e->epy[4]*z;
         text_draw_s(buf, (Vector2){ bx, by - asc }, size, e->fg, style);       /* (bx,by) is the left end of the BASELINE */
         k++;
     }
+}
+
+/* The end texts m1= m2= (messages) and r1= r2= (roles), placed like UMLet: 15 units along the first (m1, r1) or last (m2, r2) segment
+ * from its end, beside the line on the side away from the arrow; roles sit above a horizontal line, messages below it. "\n" in the value
+ * starts a new line. Directions follow UMLet's angle test (quadrants of 90 degrees around the segment).
+ * Returns the left end of the BASELINE of line `ln` (of `lines`) of end text `slot` (0 m1, 1 m2, 2 r1, 3 r2) in world units;
+ * `w` is the width of that line. TEXT_HMAX/TEXT_HSP are UMLet's textHeightMax and ...WithSpace (= max + 3). */
+#define TEXT_HSP  LINE_H
+#define TEXT_HMAX (LINE_H - 3.0f)
+static bool end_text_pos(const Elem *e, int slot, int ln, int lines, float w, float *tx, float *ty)
+{
+    bool start = slot == 0 || slot == 2, role = slot >= 2;
+    Pt a, b;                                          /* the segment, in UMLet's order: first segment p0->p1, last segment p(n-2)->p(n-1) */
+    float len, deg, px, py, prev = (float)ln*TEXT_HMAX, block = (float)lines*TEXT_HMAX;
+    int dir;
+    if (e->npts < 2) return false;
+    if (start) { a = e->pts[0]; b = e->pts[1]; } else { a = e->pts[e->npts - 2]; b = e->pts[e->npts - 1]; }
+    len = sqrtf((b.x - a.x)*(b.x - a.x) + (b.y - a.y)*(b.y - a.y));
+    if (len < 0.001f) return false;
+    deg = acosf(clampf((a.x - b.x)/len, -1, 1))*180.0f/PI_F;                      /* UMLet's getAngleOfSlope(): angle of the vector end->start */
+    if (a.y < b.y) deg = 360.0f - deg;
+    dir = (deg > 315 || deg < 45) ? 0 : deg < 135 ? 1 : deg < 225 ? 2 : 3;        /* 0 RIGHT, 1 DOWN, 2 LEFT, 3 UP */
+    if (!start) dir = (dir + 2) & 3;                                              /* the end of the arrow faces the other way */
+    if (start) { px = a.x + (b.x - a.x)*15.0f/len; py = a.y + (b.y - a.y)*15.0f/len; }
+    else       { px = b.x + (a.x - b.x)*15.0f/len; py = b.y + (a.y - b.y)*15.0f/len; }
+    px += e->x; py += e->y;
+    if (dir == 0)                  { *tx = px - w - 5.0f; *ty = py + TEXT_HMAX + prev + 1.0f; }
+    else if (dir == 3 || dir == 2) { *tx = px + 4.0f;     *ty = py + TEXT_HMAX + prev + 1.0f; }
+    else                           { *tx = px + 4.0f;     *ty = py + TEXT_HMAX - block + prev - 1.0f; }
+    if (role) {
+        if (dir == 3) *ty += TEXT_HSP; else if (dir == 1) *ty -= TEXT_HSP; else *ty -= block + 5.0f;
+    }
+    *tx += (float)e->epx[slot]; *ty += (float)e->epy[slot];
+    return true;
+}
+/* Draws the end texts and/or adds their rectangles (world units) to *ext. */
+static void end_texts_run(const Elem *e, bool draw, Rectangle *ext)
+{
+    float z = cam.zoom, size = FONT_W*z, asc = 0.79f*size;
+    int slot;
+    for (slot = 0; slot < 4; slot++) {
+        int lines = 1, ln, i;
+        char buf[512]; const char *v = e->text + e->etx_off[slot]; int vl = e->etx_len[slot];
+        if (vl <= 0) continue;
+        for (i = 0; i + 1 < vl; i++) if (v[i] == '\\' && v[i + 1] == 'n') lines++;
+        for (ln = 0, i = 0; ln < lines; ln++) {
+            int n = 0; float w, tx, ty;
+            while (i < vl && !(v[i] == '\\' && i + 1 < vl && v[i + 1] == 'n') && n < 511) buf[n++] = v[i++];
+            buf[n] = 0;
+            if (i + 1 < vl && v[i] == '\\' && v[i + 1] == 'n') i += 2;
+            while (n > 0 && (buf[n - 1] == ' ' || buf[n - 1] == '\t')) buf[--n] = 0;        /* UMLet measures the trimmed text */
+            { int lead = 0; while (buf[lead] == ' ' || buf[lead] == '\t') lead++; if (lead) { memmove(buf, buf + lead, (size_t)(n - lead + 1)); n -= lead; } }
+            if (!n) continue;
+            w = text_w(buf, size)/z;
+            if (!end_text_pos(e, slot, ln, lines, w, &tx, &ty)) continue;
+            if (draw) text_draw(buf, (Vector2){ sxf(tx), syf(ty) - asc }, size, e->fg);
+            if (ext) {
+                float x1 = fmaxf(ext->x + ext->width, tx + w), y1 = fmaxf(ext->y + ext->height, ty + 4.0f);
+                ext->x = fminf(ext->x, tx); ext->y = fminf(ext->y, ty - TEXT_HMAX);
+                ext->width = x1 - ext->x; ext->height = y1 - ext->y;
+            }
+        }
+    }
+}
+
+/* The area an element occupies when it is drawn or exported: its bounds plus the end texts of an arrow (used for fit-to-view, the
+ * export and the scroll range; NOT for picking, which stays on the element's own bounds). */
+static Rectangle elem_extent(Elem *e)
+{
+    Rectangle b = elem_bounds(e);
+    if (e->kind == K_REL) {
+        ensure(e);
+        if (e->etx_len[0] || e->etx_len[1] || e->etx_len[2] || e->etx_len[3]) end_texts_run(e, false, &b);
+    }
+    return b;
 }
 
 static void draw_elem(Elem *e)
@@ -13442,6 +13544,7 @@ static void draw_elem(Elem *e)
             if (z > 0.15f) { draw_head(e->ltok, p0, p1, e->fg); draw_head(e->rtok, pn, pm, e->fg); }
         }
         if (z >= LOD_TEXT && e->nln > 0) draw_relation_text(e);
+        if (z >= LOD_TEXT) end_texts_run(e, true, NULL);
         if (e->sel) {
             if (sel_handles) {                      /* one arrow selected: circles at the ends and joints, a square in the middle */
                 Pt mid = rel_mid(e);
@@ -13638,7 +13741,7 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     float save_x = cam.x, save_y = cam.y, save_z = cam.zoom;
     if (!nE) return false;
     for (i = 0; i < nE; i++) {
-        Rectangle b = elem_bounds(&E[i]);
+        Rectangle b = elem_extent(&E[i]);
         if (b.x < x0) x0 = b.x;
         if (b.y < y0) y0 = b.y;
         if (b.x + b.width > x1) x1 = b.x + b.width;
@@ -15255,7 +15358,7 @@ static void sb_axes(int W, int H, SbAxis *hx, SbAxis *vy)
     float vx = cam.x, vy_ = cam.y + (float)TB_H/cam.zoom;
     int i;
     for (i = 0; i < nE; i++) {
-        Rectangle b = elem_bounds(&E[i]);
+        Rectangle b = elem_extent(&E[i]);
         if (b.x < x0) x0 = b.x;
         if (b.y < y0) y0 = b.y;
         if (b.x + b.width > x1) x1 = b.x + b.width;
@@ -15649,6 +15752,39 @@ static int selftest(void)
         cam.zoom = 0.1f; cam.x = -500; cam.y = -500;                                                /* diagram smaller than the view: nothing to scroll */
         sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
         CHECK(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
+        clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
+    }
+
+    /* arrow end texts (m1 m2 r1 r2) and their parsing, placed by UMLet's formulas */
+    {
+        int r; float tx, ty; const float H = TEXT_HMAX, S = TEXT_HSP;
+        const char *t = "lt=->\nm1=1..*\nm2=0..1 \nr1=role\nr2=a\\nb\nm1pos=3,-2\nr2pos=-4,5\ncpos=7,8\ncbase=ru\nmiddle";
+        clear_all(); nglue = 0; sel_clear();
+        r = elem_add("Relation", 0, 0, 100, 10, t, (int)strlen(t)); parse_pts(&E[r], "0;0;100;0"); parse_style(&E[r]);
+        CHECK(E[r].nln == 1 && !strncmp(E[r].text + E[r].ln[0].off, "middle", 6));                    /* only the middle text is a text line */
+        CHECK(E[r].etx_len[0] == 4 && !strncmp(E[r].text + E[r].etx_off[0], "1..*", 4) && E[r].etx_len[1] == 5);
+        CHECK(E[r].etx_len[2] == 4 && E[r].etx_len[3] == 4 && !strncmp(E[r].text + E[r].etx_off[3], "a\\nb", 4));
+        CHECK(E[r].epx[0] == 3 && E[r].epy[0] == -2 && E[r].epx[3] == -4 && E[r].epy[3] == 5 && E[r].epx[4] == 7 && E[r].epy[4] == 8);
+        CHECK(E[r].cbase == (4 | 1));
+        /* horizontal arrow going right, (0,0) -> (100,0): m1 sits 4 right of the point 15 along, below the line; r1 above it */
+        {   const char *t2 = "lt=->\nm1=1..*\nm2=0..1\nr1=role\nr2=x"; text_set(&E[r], t2, (int)strlen(t2)); parse_style(&E[r]); }    /* no displacements below */
+        CHECK(end_text_pos(&E[r], 0, 0, 1, 30, &tx, &ty) && fabsf(tx - 19) < 0.01f && fabsf(ty - (H + 1)) < 0.01f);
+        CHECK(end_text_pos(&E[r], 2, 0, 1, 30, &tx, &ty) && fabsf(tx - 19) < 0.01f && fabsf(ty - (H + 1 - H - 5)) < 0.01f);
+        /* the arrow end: right-aligned 5 before the point 15 from the end (x = 85 - w - 5), below for messages, above for roles */
+        CHECK(end_text_pos(&E[r], 1, 0, 1, 30, &tx, &ty) && fabsf(tx - (85 - 30 - 5)) < 0.01f && fabsf(ty - (H + 1)) < 0.01f);
+        CHECK(end_text_pos(&E[r], 3, 1, 2, 30, &tx, &ty) && fabsf(ty - (H + H + 1 - 2*H - 5)) < 0.01f);   /* second of two role lines */
+        /* vertical arrow going down, (0,0) -> (0,100): the start faces up, text to the right and below the point 15 along */
+        parse_pts(&E[r], "0;0;0;100"); parse_style(&E[r]);
+        CHECK(end_text_pos(&E[r], 0, 0, 1, 30, &tx, &ty) && fabsf(tx - 4) < 0.01f && fabsf(ty - (15 + H + 1)) < 0.01f);
+        CHECK(end_text_pos(&E[r], 2, 0, 1, 30, &tx, &ty) && fabsf(ty - (15 + H + 1 + S)) < 0.01f);           /* roles one line further in */
+        CHECK(end_text_pos(&E[r], 1, 0, 1, 30, &tx, &ty) && fabsf(tx - 4) < 0.01f && fabsf(ty - (85 + H - H - 1)) < 0.01f);   /* the end: block above the point */
+        CHECK(end_text_pos(&E[r], 3, 0, 1, 30, &tx, &ty) && fabsf(ty - (85 + H - H - 1 - S)) < 0.01f);
+        /* arrow going up, (0,100) -> (0,0): start faces down */
+        parse_pts(&E[r], "0;100;0;0"); parse_style(&E[r]);
+        CHECK(end_text_pos(&E[r], 0, 0, 1, 30, &tx, &ty) && fabsf(ty - (100 - 15 + H - H - 1)) < 0.01f);
+        /* leftwards arrow, (100,0) -> (0,0): start faces right: text right-aligned before the point */
+        parse_pts(&E[r], "100;0;0;0"); parse_style(&E[r]);
+        CHECK(end_text_pos(&E[r], 0, 0, 1, 30, &tx, &ty) && fabsf(tx - (85 - 30 - 5)) < 0.01f);
         clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
     }
 

@@ -516,3 +516,21 @@ and **Layer +1** / **Layer -1**. The element under the pointer becomes selected 
   trailing NULs from the length.
 - Tests: selftest (text edits, defaults, multi-selection) and 5 UI scenarios (`rightclick_*`, `rightdrag_pans_no_menu`; `rclick`/`rdrag` in the helper).
 - Not done: other UMLet context entries (copy/paste/delete/...), a menu for several different layers shows the first element's layer.
+
+## 13. Arrow end texts (2026-11-23)
+
+UMLet relations take `m1=` / `m2=` (messages at the start / end), `r1=` / `r2=` (roles), displacements `m1pos=dx,dy` (also m2pos, r1pos, r2pos,
+and `cpos=` for the middle text, each |value| <= 200) and `cbase=` (u d r l, two at most, no opposite pair) for the middle text.
+(There is no q1/q2 in UMLet 15.1; an earlier remark of mine about it was wrong.) Placement follows UMLet's source (`LineDescriptionUtils`):
+- Point 15 units from the end along the first (m1, r1) or last (m2, r2) segment; the segment's direction comes from UMLet's angle test
+  (4 quadrants of 90 degrees), inverted for the arrow end. Text height `H` = `LINE_H` - 3 (UMLet: textHeightMax; ...WithSpace = H + 3).
+- Direction "RIGHT" (end text left of the point): x = px - w - 5; "LEFT"/"UP": x = px + 4, y = py + H + line*H + 1; "DOWN": y = py + H - block + line*H - 1.
+- Roles are moved above a horizontal line (y -= block + 5), or one line further in on a vertical one (UP: +LINE_H, DOWN: -LINE_H).
+- `\n` in the value starts a new line; leading/trailing blanks are ignored (UMLet measures the trimmed text: verified, the right edge of
+  `m2=me node == preproc_arg ` then matches UMLet's PNG to the pixel; our font is ~2.6 % wider, so the left edge is ~4 px off).
+- `cbase=` and `cpos=` move the middle text as in `processBasePositionCommand`.
+- `elem_extent()` (bounds + end texts) is used for fit-to-view, the export area and the scroll range; picking/rubber band keep the plain bounds.
+  The middle text is still not part of the extent.
+- Verified against UMLet's own export only for one case (horizontal arrow going right, m2, in `diagrams.uxf`); the other directions, roles,
+  `cbase` and the `pos` keys follow the source and are covered by selftests of the formulas, not by a reference image.
+- Not done: the middle text's arrow characters (`< text`, `text >` become triangles in UMLet; our font subset has no such glyphs), `c=`.
