@@ -2051,7 +2051,7 @@ static void draw_panel(int W, int H)
     } else {
         const char *help = "Arrow: click line = joint, dbl-click it = del\n"
                            "Drag          move / select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
-                           "Right-drag    pan      Wheel   zoom\n"
+                           "Right-drag    pan      Wheel   scroll\n"
                            "Ctrl/Shift+click  add to selection\n"
                            "Dbl-click     copy element (palette: place)\n"
                            "Ctrl+C / X / V  copy / cut / paste\n"
@@ -4028,12 +4028,14 @@ int main(int argc, char **argv)
         if (in_canvas && drag == DM_NONE) {
             Vector2 wv = GetMouseWheelMoveV();
             float wheel = wv.y;
-            if (wv.x != 0 || (shift && wheel != 0)) {                   /* sideways scrolling: trackpad / tilt wheel, or Shift+wheel */
-                float dx = wv.x != 0 ? wv.x : wheel;
-                cam.x -= dx*60.0f/cam.zoom; autofit = false; dirty = true;
+            /* like UMLet: the wheel scrolls the sheet (Shift: sideways), Ctrl+wheel zooms; a horizontal wheel / trackpad scrolls sideways */
+            if (wv.x != 0) { cam.x -= wv.x*60.0f/cam.zoom; autofit = false; dirty = true; }
+            if (wheel != 0 && !ctrl) {
+                if (shift) cam.x -= wheel*60.0f/cam.zoom; else cam.y -= wheel*60.0f/cam.zoom;
+                autofit = false; dirty = true;
                 wheel = 0;
             }
-            if (wheel != 0) {
+            if (wheel != 0) {                                           /* Ctrl+wheel: zoom around the pointer */
                 Vector2 before = to_world(m);
                 autofit = false;
                 cam.zoom = clampf(cam.zoom*powf(1.1f, wheel), ZMIN, ZMAX);

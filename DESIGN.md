@@ -489,7 +489,9 @@ A vertical and a horizontal scroll bar (`SB_W` 14 px) at the right and bottom ed
 - Range = extent of all elements + 100 units slack, joined with the current view (so after panning far away the bar still has a thumb).
   Thumb length = visible share of the range (min 24 px). Computed per frame from the element bounds (O(n), no cache).
 - Drag the thumb (the range is frozen during the drag so the thumb does not jump); click the track beside the thumb = one page (90 % of the view).
-- Shift+wheel and horizontal wheel/trackpad scroll sideways; the plain wheel still zooms; right/middle drag still pans.
+- Wheel (changed later the same day, like UMLet): the wheel SCROLLS the sheet vertically, Shift+wheel sideways, Ctrl+wheel zooms around the
+  pointer; a horizontal wheel/trackpad scrolls sideways; right/middle drag still pans. 60 px per notch. Tested with window-only wheel events
+  (`wheel up|down [ctrl|shift]` in `tools/xsend_script.c`).
 - Scrolling switches off auto-fit, like any manual pan.
 - Tests: selftest (range/thumb maths), `tools/test_files_ui.py` scrollbar_drag_* (window-only events; `--view X Y ZOOM` starts with a view,
   `--exit-save F` also writes `F.view`). Not tested: the page-click on the track, the wheel variants, a real touchpad.

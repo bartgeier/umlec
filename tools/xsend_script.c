@@ -9,6 +9,7 @@
  *   key KEYSYM [ctrl] [shift]    e.g. key o ctrl / key Return / key Escape
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
  *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N
+ *   wheel up|down [ctrl|shift]   one wheel notch over the canvas centre
  *   drag X1 Y1 X2 Y2             press at 1, move in steps, release at 2 (left button)
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
@@ -145,6 +146,18 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "click") || !strcmp(cmd, "dblclick")) {
             a1 = strtok(NULL, " "); a2 = strtok(NULL, " \r\n"); sync_size();
             click(expr(a1), expr(a2), !strcmp(cmd, "dblclick") ? 2 : 1);
+        }
+        else if (!strcmp(cmd, "wheel")) {
+            char *dir = strtok(NULL, " \r\n"), *mod = strtok(NULL, " \r\n"); XEvent e; int x, y;
+            sync_size(); x = (W - 320)/2; y = H/2; send_motion(x, y);
+            memset(&e, 0, sizeof e);
+            e.xbutton.type = ButtonPress; e.xbutton.display = d; e.xbutton.window = w; e.xbutton.root = DefaultRootWindow(d);
+            e.xbutton.x = x; e.xbutton.y = y; e.xbutton.same_screen = True; e.xbutton.button = (dir && !strcmp(dir, "up")) ? Button4 : Button5;
+            e.xbutton.state = mod ? (!strcmp(mod, "ctrl") ? ControlMask : ShiftMask) : 0;
+            if (mod) send_key(!strcmp(mod, "ctrl") ? XK_Control_L : XK_Shift_L, 0, 1);          /* the app reads modifiers from key state */
+            XSendEvent(d, w, True, ButtonPressMask, &e); XFlush(d); usleep(60000);
+            e.xbutton.type = ButtonRelease; XSendEvent(d, w, True, ButtonReleaseMask, &e); XFlush(d); usleep(150000);
+            if (mod) send_key(!strcmp(mod, "ctrl") ? XK_Control_L : XK_Shift_L, e.xbutton.state, 0);
         }
         else if (!strcmp(cmd, "drag")) {
             char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;

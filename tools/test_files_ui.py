@@ -99,6 +99,12 @@ scenarios = {
  "scrollbar_drag_horizontal": lambda: run("scrollbar_drag_horizontal", {}, os.path.join(ROOT, "diagrams.uxf") + " --view -108 -180 1 " + FR,
      ["drag 12 H-7 112 H-7", "wait 600"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 200 < x - (-108) < 3500 and abs(y - (-180)) < 1, "view after drag: %s")),
+ "wheel_scrolls_vertically": lambda: run("wheel_scrolls_vertically", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: x == 0 and y > 20 and z == 1, "view after wheel down: %s")),
+ "wheel_shift_scrolls_sideways": lambda: run("wheel_shift_scrolls_sideways", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down shift", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: x > 20 and y == 0 and z == 1, "view after shift+wheel down: %s")),
+ "wheel_ctrl_zooms": lambda: run("wheel_ctrl_zooms", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel up ctrl", "wait 500"],
+     lambda tmp, out, t: view_check(out, lambda x, y, z: z > 1.05, "view after ctrl+wheel up: %s")),
 }
 
 if __name__ == "__main__":
