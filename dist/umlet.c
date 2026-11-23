@@ -15203,16 +15203,23 @@ static void layer_shift(int delta)
     for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); elem_set_layer(&E[i], E[i].layer + delta); n++; }
     if (n) { touch(); dirty = true; title_dirty = true; }
 }
+#define CTX_ROW 30
+static Rectangle ctx_rect(int W, int H)
+{
+    float mw = 190, mh = 3.0f*CTX_ROW + 8;
+    Rectangle mr = { ctx_pos.x, ctx_pos.y, mw, mh };
+    if (mr.x + mw > (float)W) mr.x = (float)W - mw - 2;
+    if (mr.y + mh > (float)H) mr.y = (float)H - mh - 2;
+    return mr;
+}
 static void ctx_draw(int W, int H)
 {
-    enum { ROW = 30 };
-    float mw = 190, mh = 3.0f*ROW + 8;
-    Rectangle mr = { ctx_pos.x, ctx_pos.y, mw, mh };
+    enum { ROW = CTX_ROW };
+    float mw = 190;
+    Rectangle mr = ctx_rect(W, H);
     Vector2 m = GetMousePosition();
     int i, pick = -1, cnt = sel_count(), shown = -1;
     for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); shown = E[i].layer; break; }
-    if (mr.x + mw > (float)W) mr.x = (float)W - mw - 2;
-    if (mr.y + mh > (float)H) mr.y = (float)H - mh - 2;
     DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
     text_draw(cnt == 1 ? TextFormat("Layer: %d", shown) : TextFormat("%d elements", cnt), (Vector2){ mr.x + 10, mr.y + 9 }, 17, GRAY);
@@ -16493,6 +16500,8 @@ int main(int argc, char **argv)
         while (GetKeyPressed() != 0) stat_keys++;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) stat_clicks++;
         if (modal) ctx_open = false;
+        /* a right click outside the open menu closes it AND goes on to act (menu on the graphic under the pointer), not a second click */
+        if (ctx_open && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && !CheckCollisionPointRec(m, ctx_rect(W, H))) ctx_open = false;
         if (!modal && !file_menu_open && !ctx_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
         else sb_drag = 0;
         in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag && !ctx_open;

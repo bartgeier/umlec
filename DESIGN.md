@@ -510,6 +510,8 @@ and **Layer +1** / **Layer -1**. The element under the pointer becomes selected 
   repeated one dropped), otherwise a line is appended. Effective current value = parsed layer (0, arrows 1). One undo step.
 - Right-DRAG still pans (a right click that moves < 4 px does not nudge the sheet). A right click on empty sheet opens nothing.
 - Esc or a click elsewhere closes the menu (that click does nothing else).
+- A RIGHT click elsewhere while the menu is open closes it and acts at once: on another element the menu moves there (one click, not two);
+  on empty sheet it just closes. A left click elsewhere only closes.
 - Found on the way: the built-in sample elements were created with a text length that included the terminating NUL; `elem_add` now drops
   trailing NULs from the length.
 - Tests: selftest (text edits, defaults, multi-selection) and 5 UI scenarios (`rightclick_*`, `rightdrag_pans_no_menu`; `rclick`/`rdrag` in the helper).

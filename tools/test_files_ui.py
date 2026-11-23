@@ -119,6 +119,9 @@ scenarios = {
      lambda tmp, out, t: (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
  "rightdrag_pans_no_menu": lambda: run("rightdrag_pans_no_menu", {}, FR, ["rdrag 400 400 300 300", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48, "view after right-drag: %s")),
+ "rightclick_other_element_moves_menu": lambda: run("rightclick_other_element_moves_menu", {}, FR,
+     ["rclick 140 174", "wait 400", "rclick 140 362", "wait 500", "click 235 411", "wait 600"],           # Shape's menu is open; one right click on Circle; its "Layer +1" row
+     lambda tmp, out, t: (any(x.startswith("Circle") and "layer=1" in x for x in texts(out)) and not any(x.startswith("Shape") and "layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
 }
 
 if __name__ == "__main__":
