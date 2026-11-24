@@ -12982,9 +12982,7 @@ static int uxf_parse(const char *buf, float dx, float dy, bool select_new)
             ap = find_tag(p, e_end, "additional_attributes", &al);
             if (E[i].kind == K_REL) {
                 char *a = ap ? xstrndup(ap, al) : xstrndup("", 0);
-                int k;
-                parse_pts(&E[i], a);
-                for (k = 0; k < E[i].npts; k++) { E[i].pts[k].x *= scale; E[i].pts[k].y *= scale; }
+                parse_pts(&E[i], a);              /* relation points are always stored at 100 % (UMLet: toDefaultZoom), whatever zoom_level says */
                 free(a);
             } else if (ap && al > 0) {
                 E[i].extra = xstrndup(ap, al);   /* keep raw (still escaped) */
@@ -15768,6 +15766,21 @@ static int selftest(void)
         sb_axes(1280, 800, &ha, &va); sb_thumb(&ha, tl, &ts, &tlen);
         CHECK(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
         clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
+    }
+
+    /* a file saved by UMLet at another zoom level (here 20 %): x y w h are zoomed, the points of a relation are NOT */
+    {
+        const char *z2 = "<diagram program=\"umlet\" version=\"15.1\"><zoom_level>2</zoom_level>"
+            "<element><id>UMLClass</id><coordinates><x>100</x><y>50</y><w>20</w><h>10</h></coordinates><panel_attributes>A</panel_attributes><additional_attributes/></element>"
+            "<element><id>Relation</id><coordinates><x>40</x><y>30</y><w>46</w><h>20</h></coordinates><panel_attributes>lt=-></panel_attributes><additional_attributes>10;10;10;80</additional_attributes></element></diagram>";
+        int ra;
+        clear_all(); nglue = 0; sel_clear();
+        CHECK(uxf_parse(z2, 0, 0, false) == 2);
+        ra = E[1].kind == K_REL ? 1 : 0;
+        CHECK(E[0].x == 500 && E[0].y == 250 && E[0].w == 100 && E[0].h == 50);                      /* zoomed back to 100 % */
+        CHECK(E[ra].x == 200 && E[ra].y == 150 && E[ra].w == 230 && E[ra].h == 100);
+        CHECK(E[ra].npts == 2 && E[ra].pts[0].x == 10 && E[ra].pts[0].y == 10 && E[ra].pts[1].x == 10 && E[ra].pts[1].y == 80);   /* points as written */
+        clear_all();
     }
 
     /* valign / halign: defaults per shape, explicit values, and the vertical start of the text block */

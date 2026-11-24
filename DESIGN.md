@@ -548,3 +548,13 @@ From UMLet's source (`HorizontalAlignFacet`, `VerticalAlignFacet`, `TextPrintFac
 - Tests: selftest (defaults, explicit values, formula). The center default was already right; `valign=top` on a state in the sample matches UMLet's rule lines;
   `valign=bottom` follows the formula and is not compared with a UMLet picture.
 - Not done: word wrap, `fontsize=` and the other text keys.
+
+## 15. Files saved by UMLet at another zoom level (2026-11-24)
+
+Bug found by the user: `diagrams.uxf` re-saved by UMLet (after renaming a state) showed up garbled in cUmlet. UMLet had saved it with
+`<zoom_level>2</zoom_level>` (its view was at 20 %). In such a file `x y w h` are at the file's zoom (we scale them by 10/zoom_level, as before),
+but the points of a relation (`additional_attributes`) are ALWAYS at 100 % (UMLet `Relation.toDefaultZoom`: "ignoring zoom-level from now
+on") - we multiplied them by 5 as well, so every arrow came out five times too long. Fixed in `uxf_parse`; selftest with a zoom-2 file
+(mutation-checked). Result: the re-saved file renders at 4460x7630 like the original, 385 px of 34 M differ (the renamed text).
+UMLet rounds sizes to whole units at its zoom, so a few elements differ by up to ~25 % in w/h from the original file; that is in the file itself.
+Our own saves always write zoom_level 10.
