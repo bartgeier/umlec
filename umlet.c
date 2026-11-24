@@ -2184,7 +2184,7 @@ static void draw_panel(int W, int H)
         text_draw(TextFormat("%d elements selected", sc), (Vector2){ ed.x, ed.y }, 20, DARKGRAY);
     } else {
         const char *help = "Arrow: click line = joint, dbl-click it = del\n"
-                           "Drag element  move      Drag sheet  pan\n"
+                           "Drag element  move   Space+drag  pan\n"
                            "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
                            "Wheel  scroll      Ctrl+Wheel  zoom\n"
                            "Ctrl/Shift+click  add     Dbl-click  copy\n"

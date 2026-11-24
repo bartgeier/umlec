@@ -178,7 +178,7 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "drag")) {
             char *b1 = strtok(NULL, " "), *b2 = strtok(NULL, " "), *b3 = strtok(NULL, " "), *b4 = strtok(NULL, " \r\n"), *mod = strtok(NULL, " \r\n"); int i, x1, y1, x2, y2;
             KeySym mk = NoSymbol;
-            if (mod) mk = !strncmp(mod, "ctrl", 4) ? XK_Control_L : XK_Shift_L;
+            if (mod) mk = !strncmp(mod, "ctrl", 4) ? XK_Control_L : !strncmp(mod, "space", 5) ? XK_space : XK_Shift_L;
             sync_size(); x1 = expr(b1); y1 = expr(b2); x2 = expr(b3); y2 = expr(b4);
             if (mk != NoSymbol) send_key(mk, 0, 1);
             send_motion(x1, y1); send_button(x1, y1, 1);

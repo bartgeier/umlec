@@ -122,6 +122,11 @@ scenarios = {
  "rightclick_other_element_moves_menu": lambda: run("rightclick_other_element_moves_menu", {}, FR,
      ["rclick 140 174", "wait 400", "rclick 140 362", "wait 500", "click 235 411", "wait 600"],           # Shape's menu is open; one right click on Circle; its "Layer +1" row
      lambda tmp, out, t: (any(x.startswith("Circle") and "layer=1" in x for x in texts(out)) and not any(x.startswith("Shape") and "layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "space_drag_pans_over_graphic": lambda: run("space_drag_pans_over_graphic", {}, FR, ["drag 140 174 240 274 space", "wait 500"],           # starts ON the Shape class
+     lambda tmp, out, t: (view_check(out, lambda x, y, z: abs(x + 100) < 2 and abs(y + 172) < 2, "view %s")[0] and "<x>60</x>" in open(out).read() and "<y>80</y>" in open(out).read(),
+                          "the sheet should have moved by 100,100 and the Shape stayed at 60,80; view file: %s" % open(out + ".view").read())),
+ "drag_without_space_moves_graphic": lambda: run("drag_without_space_moves_graphic", {}, FR, ["drag 140 174 240 274", "wait 500"],
+     lambda tmp, out, t: ("<x>160</x>" in open(out).read() and "<y>180</y>" in open(out).read(), "Shape should have moved by 100,100")),
 }
 
 if __name__ == "__main__":
