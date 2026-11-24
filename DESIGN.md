@@ -567,3 +567,23 @@ selects the initial state when you click it, cUmlet selected the state. I had pi
 one by area; only then stacking. `hit_test()` now does that; an arrow counts only within 6 px of its line, and an arrow that is the
 only selected element keeps the click against other arrows (UMLet issue #260). Drawing order is unchanged (layer, then file order).
 Tests: selftest (small on big, layer beats size, arrow stays selected; mutation-checked). The ctrl+click / rubber band code paths use hit_test too.
+
+## 17. Text selection in the properties editor (2026-11-24)
+
+The editor (right panel) now has a real selection: `ed_anchor` + `ed_pos` (either order); `ed_anchor < 0` = none. Because other code sets
+`ed_pos` directly (focus, new element, undo), a selection only counts while `ed_pos` still equals the position it was made at, it belongs to the same
+element (`uid`) and the editor has focus (`ed_sel()`); anything else silently drops it.
+- Mouse: drag selects; double click = word (letters/digits/_/non-ASCII run, or a run of blanks/punctuation), triple click = line; Shift+click extends.
+- Keys: Shift+Left/Right/Up/Down/Home/End extend; Ctrl+Left/Right move by word, Ctrl+Home/End to the text start/end (also with Shift); Ctrl+A selects all
+  the text while the editor has focus; plain Left/Right collapse to the start/end of a selection; Ctrl+Backspace / Ctrl+Delete delete a word.
+- Typing, Enter, Tab, Backspace, Delete and paste replace/remove the selection; Ctrl+C / Ctrl+X copy / cut the selected TEXT (without selected text,
+  Ctrl+C keeps copying the selected elements as before). Cutting, pasting and deleting a selection are their own undo steps; typing bursts still merge.
+- Drawing: light-blue highlight per line behind the text (a selected line break gets a small stub).
+- Found on the way: raylib/RGFW's `GetClipboardText()` returned an UNTERMINATED string when our own program owns the clipboard (text copied inside
+  the app and pasted back showed garbage after it). Fixed with an amalgam patch (`tools/amalgamate.py`, `RGFW_readClipboard`): +1 byte and a NUL.
+  The amalgam was regenerated; the single file `dist/umlet.c` contains the fix.
+- Tests: selftest (selection model, word rules, UTF-8 moves, deleting) and 5 UI scenarios (`editor_*`). Not done: scrolling a long text inside the
+  editor, the vertical position memory of Up/Down, undo of a selection (selection is simply dropped), drag-and-drop of selected text.
+- Test-harness note: scenarios with a long script need `FRL` (more frames): with `--frames 520` the program could already have exited when the last
+  steps arrived (the likely cause of the occasional unexplained failures seen earlier in `dialog_folder_navigation` and `scrollbar_drag_horizontal`;
+  not verified).

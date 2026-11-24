@@ -14075,6 +14075,83 @@ static int utf8_fix(const Elem *e, int pos)
 }
 static bool key_rep(int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); }
 
+/* ---- text selection in the editor ----
+ * The selection is [anchor, ed_pos) in either order.  `ed_anchor` < 0 = none.  Code elsewhere sets ed_pos directly (focus, new
+ * element, ...) without knowing about the selection, so a selection only counts while ed_pos still equals the position it was made
+ * at AND it belongs to the same element: anything else silently drops it. */
+static int ed_anchor = -1, ed_sel_pos = -1;
+static unsigned ed_sel_uid = 0;
+static bool ed_drag = false;                          /* the left button went down in the editor and is still held */
+static bool ed_sel(const Elem *e, int *a, int *b)
+{
+    if (ed_anchor < 0 || ed_sel_uid != e->uid || ed_sel_pos != ed_pos || ed_anchor > e->tlen || ed_pos > e->tlen || ed_anchor == ed_pos) return false;
+    *a = ed_anchor < ed_pos ? ed_anchor : ed_pos; *b = ed_anchor < ed_pos ? ed_pos : ed_anchor;
+    return true;
+}
+/* Move the cursor to `np`; with `extend` the selection grows from where it started, otherwise it is dropped. */
+static void ed_move(const Elem *e, int np, bool extend)
+{
+    int a, b;
+    if (extend && ed_anchor >= 0 && ed_sel_uid == e->uid && ed_sel_pos == ed_pos && ed_anchor <= e->tlen) { /* keep the anchor */ }
+    else if (extend) ed_anchor = ed_pos;
+    else ed_anchor = -1;
+    (void)a; (void)b;
+    ed_pos = np; ed_sel_pos = np; ed_sel_uid = e->uid;
+}
+static void ed_select(const Elem *e, int anchor, int pos) { ed_anchor = anchor; ed_pos = pos; ed_sel_pos = pos; ed_sel_uid = e->uid; }
+/* Remove the selected text; the cursor goes to where it was. Returns true if something was removed. */
+static bool ed_del_sel(Elem *e)
+{
+    int a, b;
+    if (!ed_sel(e, &a, &b)) return false;
+    text_remove(e, a, b - a);
+    ed_pos = a; ed_anchor = -1; ed_sel_pos = a; ed_sel_uid = e->uid;
+    return true;
+}
+/* character classes for word movement: 0 blank, 1 word (letters, digits, _, anything non-ASCII), 2 punctuation */
+static int ed_cls(unsigned char c) { return (c == ' ' || c == '\t' || c == '\n') ? 0 : ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80) ? 1 : 2; }
+static int ed_word_left(const Elem *e, int pos)
+{
+    while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == 0) pos--;
+    if (pos > 0) { int c = ed_cls((unsigned char)e->text[pos - 1]); while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == c) pos--; }
+    return pos;
+}
+static int ed_word_right(const Elem *e, int pos)
+{
+    if (pos < e->tlen) { int c = ed_cls((unsigned char)e->text[pos]); if (c) while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == c) pos++; }
+    while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == 0 && e->text[pos] != '\n') pos++;
+    return pos;
+}
+/* the run of same-class characters around pos (double-click): [*a, *b) */
+static void ed_word_range(const Elem *e, int pos, int *a, int *b)
+{
+    int c;
+    if (pos >= e->tlen || e->text[pos] == '\n') { if (pos > 0 && e->text[pos - 1] != '\n') pos--; else { *a = *b = pos; return; } }
+    c = ed_cls((unsigned char)e->text[pos]);
+    *a = pos; *b = pos + 1;
+    while (*a > 0 && e->text[*a - 1] != '\n' && ed_cls((unsigned char)e->text[*a - 1]) == c) (*a)--;
+    while (*b < e->tlen && e->text[*b] != '\n' && ed_cls((unsigned char)e->text[*b]) == c) (*b)++;
+}
+static int ed_prev_char(const Elem *e, int pos) { if (pos > 0) { pos--; while (pos > 0 && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos--; } return pos; }
+static int ed_next_char(const Elem *e, int pos) { if (pos < e->tlen) { pos++; while (pos < e->tlen && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos++; } return pos; }
+/* the selected text as a NUL-terminated copy (caller frees), or NULL */
+static char *ed_sel_text(const Elem *e)
+{
+    int a, b; char *t;
+    if (!ed_sel(e, &a, &b)) return NULL;
+    t = xrealloc(NULL, (size_t)(b - a) + 1);
+    memcpy(t, e->text + a, (size_t)(b - a)); t[b - a] = 0;
+    return t;
+}
+/* Is there selected text in the focused editor right now? (the global Ctrl+C / Ctrl+X then mean "copy / cut this text") */
+static bool ed_text_selected(void)
+{
+    int a, b, i = -1, k;
+    if (!ed_focus) return false;
+    for (k = 0; k < nE; k++) if (E[k].sel) { if (i >= 0) return false; i = k; }
+    return i >= 0 && ed_sel(&E[i], &a, &b);
+}
+
 /* Shortcut keys are bound to the LETTER on the key cap, not to the physical position: raylib reports
  * physical (US-position) keys, so on a QWERTZ keyboard the key labelled Z arrives as KEY_Y.
  * key_for('z') returns the physical key that currently produces "z" (via GetKeyName, layout aware) and
@@ -14140,52 +14217,75 @@ static void editor_input(Elem *e)
 {
     int c, ch;
     bool ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
-    bool changed = false;
+    bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    bool changed = false, big = false;                  /* big: not a typing burst (cut, paste, deleting a selection): its own undo step */
+    int sa, sb;
     if (ed_pos > e->tlen) ed_pos = e->tlen;
     while ((c = GetCharPressed()) != 0) {
         if (ctrl || c < 32 || c == 127) continue;
         {
             int n = 0; const char *u = CodepointToUTF8(c, &n);
+            if (ed_del_sel(e)) big = true;                                   /* typing replaces the selection */
             text_insert(e, ed_pos, u, n); ed_pos += n; changed = true;
+            ed_anchor = -1; ed_sel_pos = ed_pos;
             type_break_after = (c == ' ');                                  /* a space ends the word */
         }
     }
-    if (key_rep(KEY_ENTER) || key_rep(KEY_KP_ENTER)) { text_insert(e, ed_pos, "\n", 1); ed_pos++; changed = true; type_break_after = true; }
-    if (key_rep(KEY_TAB) && !IsKeyDown(KEY_LEFT_CONTROL) && !IsKeyDown(KEY_RIGHT_CONTROL)) { text_insert(e, ed_pos, "  ", 2); ed_pos += 2; changed = true; type_break_after = true; }
-    if (key_rep(KEY_BACKSPACE) && ed_pos > 0) {
-        int p = ed_pos - 1;
-        while (p > 0 && ((unsigned char)e->text[p] & 0xC0) == 0x80) p--;
-        text_remove(e, p, ed_pos - p); ed_pos = p; changed = true; type_break_after = false;
+    if (key_rep(KEY_ENTER) || key_rep(KEY_KP_ENTER)) { if (ed_del_sel(e)) big = true; text_insert(e, ed_pos, "\n", 1); ed_pos++; ed_anchor = -1; ed_sel_pos = ed_pos; changed = true; type_break_after = true; }
+    if (key_rep(KEY_TAB) && !IsKeyDown(KEY_LEFT_CONTROL) && !IsKeyDown(KEY_RIGHT_CONTROL)) { if (ed_del_sel(e)) big = true; text_insert(e, ed_pos, "  ", 2); ed_pos += 2; ed_anchor = -1; ed_sel_pos = ed_pos; changed = true; type_break_after = true; }
+    if (key_rep(KEY_BACKSPACE)) {
+        if (ed_del_sel(e)) { changed = true; big = true; }
+        else if (ctrl && ed_pos > 0) { int p = ed_word_left(e, ed_pos); text_remove(e, p, ed_pos - p); ed_pos = p; ed_sel_pos = p; changed = true; big = true; }
+        else if (ed_pos > 0) {
+            int p = ed_prev_char(e, ed_pos);
+            text_remove(e, p, ed_pos - p); ed_pos = p; ed_sel_pos = p; changed = true; type_break_after = false;
+        }
     }
-    if (key_rep(KEY_DELETE) && ed_pos < e->tlen) {
-        int p = ed_pos + 1;
-        while (p < e->tlen && ((unsigned char)e->text[p] & 0xC0) == 0x80) p++;
-        text_remove(e, ed_pos, p - ed_pos); changed = true;
+    if (key_rep(KEY_DELETE)) {
+        if (ed_del_sel(e)) { changed = true; big = true; }
+        else if (ctrl && ed_pos < e->tlen) { int p = ed_word_right(e, ed_pos); text_remove(e, ed_pos, p - ed_pos); changed = true; big = true; }
+        else if (ed_pos < e->tlen) { int p = ed_next_char(e, ed_pos); text_remove(e, ed_pos, p - ed_pos); changed = true; }
+    }
+    if (ctrl && IsKeyPressed(key_for('a'))) ed_select(e, 0, e->tlen);                                    /* select all text */
+    if (ctrl && IsKeyPressed(key_for('c'))) { char *t = ed_sel_text(e); if (t) { SetClipboardText(t); free(t); } }
+    if (ctrl && IsKeyPressed(key_for('x'))) {
+        char *t = ed_sel_text(e);
+        if (t) { SetClipboardText(t); free(t); ed_del_sel(e); changed = true; big = true; }
     }
     if (ctrl && key_rep(key_for('v'))) {
         const char *clip = GetClipboardText();         /* diagram text is pasted as elements, not typed into the editor */
-        if (clip && !clip_has_diagram(clip)) for (; *clip; clip++) if (*clip != '\r') { text_insert(e, ed_pos, clip, 1); ed_pos++; changed = true; }
+        if (clip && !clip_has_diagram(clip)) {
+            if (ed_del_sel(e)) big = true;
+            for (; *clip; clip++) if (*clip != '\r') { text_insert(e, ed_pos, clip, 1); ed_pos++; changed = true; }
+            ed_anchor = -1; ed_sel_pos = ed_pos; big = true;
+        }
     }
-    if (key_rep(KEY_LEFT) && ed_pos > 0) { ed_pos--; while (ed_pos > 0 && ((unsigned char)e->text[ed_pos] & 0xC0) == 0x80) ed_pos--; }
-    if (key_rep(KEY_RIGHT) && ed_pos < e->tlen) { ed_pos++; while (ed_pos < e->tlen && ((unsigned char)e->text[ed_pos] & 0xC0) == 0x80) ed_pos++; }
-    if (key_rep(KEY_HOME)) ed_pos = line_start(e, ed_pos);
-    if (key_rep(KEY_END)) ed_pos = line_end(e, ed_pos);
+    if (key_rep(KEY_LEFT)) {
+        if (ed_sel(e, &sa, &sb) && !shift && !ctrl) ed_move(e, sa, false);                               /* a selection collapses to its start */
+        else ed_move(e, ctrl ? ed_word_left(e, ed_pos) : ed_prev_char(e, ed_pos), shift);
+    }
+    if (key_rep(KEY_RIGHT)) {
+        if (ed_sel(e, &sa, &sb) && !shift && !ctrl) ed_move(e, sb, false);
+        else ed_move(e, ctrl ? ed_word_right(e, ed_pos) : ed_next_char(e, ed_pos), shift);
+    }
+    if (key_rep(KEY_HOME)) ed_move(e, ctrl ? 0 : line_start(e, ed_pos), shift);
+    if (key_rep(KEY_END)) ed_move(e, ctrl ? e->tlen : line_end(e, ed_pos), shift);
     if (key_rep(KEY_UP)) {
         int ls = line_start(e, ed_pos), col = ed_pos - ls;
         if (ls > 0) {
             int ps = line_start(e, ls - 1), plen = ls - 1 - ps;
-            ed_pos = utf8_fix(e, ps + (col < plen ? col : plen));
-        }
+            ed_move(e, utf8_fix(e, ps + (col < plen ? col : plen)), shift);
+        } else ed_move(e, 0, shift);
     }
     if (key_rep(KEY_DOWN)) {
         int ls = line_start(e, ed_pos), col = ed_pos - ls, le = line_end(e, ed_pos);
         if (le < e->tlen) {
             int ns = le + 1, nlen = line_end(e, ns) - ns;
-            ed_pos = utf8_fix(e, ns + (col < nlen ? col : nlen));
-        }
+            ed_move(e, utf8_fix(e, ns + (col < nlen ? col : nlen)), shift);
+        } else ed_move(e, e->tlen, shift);
     }
     (void)ch;
-    if (changed) { touch(); pending_kind = UC_TYPE; dirty = true; }
+    if (changed) { touch(); pending_kind = big ? UC_ACTION : UC_TYPE; dirty = true; }
 }
 
 /* ------------------------------------------------------------------ undo / redo
@@ -14592,6 +14692,29 @@ static void draw_panel(int W, int H)
         DrawRectangleRec(ed, WHITE);
         DrawRectangleLinesEx(ed, ed_focus ? 2 : 1, ed_focus ? SELC : GRAY);
         BeginScissorMode((int)ed.x, (int)ed.y, (int)ed.width, (int)ed.height);
+        if (!ed_focus) ed_anchor = -1;
+        {   int sa, sb;
+            if (ed_sel(e, &sa, &sb)) {                                         /* selection highlight, line by line */
+                const char *q = e->text; int ln = 0;
+                for (;;) {
+                    const char *qn = strchr(q, '\n');
+                    int ls = (int)(q - e->text), le = qn ? (int)(qn - e->text) : e->tlen;
+                    if (sb > ls && sa <= le) {
+                        int from = sa > ls ? sa : ls, to = sb < le ? sb : le; char b1[512], b2[512]; int n1 = from - ls, n2 = to - ls;
+                        float x0, x1;
+                        if (n1 > 511) n1 = 511;
+                        if (n2 > 511) n2 = 511;
+                        memcpy(b1, e->text + ls, (size_t)n1); b1[n1] = 0;
+                        memcpy(b2, e->text + ls, (size_t)n2); b2[n2] = 0;
+                        x0 = text_w(b1, ED_FS); x1 = text_w(b2, ED_FS);
+                        if (sb > le && qn) x1 += 7;                           /* the line break is selected too */
+                        DrawRectangle((int)(ed.x + 4 + x0), (int)(ed.y + 4 + ln*ED_LH), (int)(x1 - x0), (int)ED_LH - 2, (Color){ 176, 208, 255, 255 });
+                    }
+                    if (!qn) break;
+                    q = qn + 1; ln++;
+                }
+            }
+        }
         for (;;) {
             const char *nl = strchr(p, '\n');
             int n = nl ? (int)(nl - p) : (int)strlen(p);
@@ -15785,6 +15908,42 @@ static int selftest(void)
         clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
     }
 
+    /* text selection in the editor: model, word movement, deleting, validity */
+    {
+        int e1, e2, a, b; const char *t = "Hello big_world, x.y\nsecond line";
+        clear_all(); nglue = 0; sel_clear();
+        e1 = elem_add("UMLClass", 0, 0, 10, 10, t, (int)strlen(t)); e2 = elem_add("UMLClass", 0, 0, 10, 10, "other", 5);
+        ed_anchor = -1; ed_pos = 3; ed_focus = true;
+        CHECK(!ed_sel(&E[e1], &a, &b));                                                              /* no selection */
+        ed_move(&E[e1], 8, true);                                                                    /* Shift+move from 3 to 8 */
+        CHECK(ed_sel(&E[e1], &a, &b) && a == 3 && b == 8 && ed_pos == 8);
+        ed_move(&E[e1], 1, true);                                                                    /* grows the other way round the same anchor */
+        CHECK(ed_sel(&E[e1], &a, &b) && a == 1 && b == 3 && ed_anchor == 3);
+        ed_move(&E[e1], 4, false);                                                                   /* a plain move drops it */
+        CHECK(!ed_sel(&E[e1], &a, &b) && ed_pos == 4);
+        ed_select(&E[e1], 2, 5);
+        CHECK(ed_sel(&E[e1], &a, &b) && a == 2 && b == 5);
+        ed_pos = 7;                                                                                  /* somebody else moved the cursor: no selection any more */
+        CHECK(!ed_sel(&E[e1], &a, &b));
+        ed_select(&E[e1], 2, 5); CHECK(!ed_sel(&E[e2], &a, &b));                                     /* it belongs to one element */
+        { char *tx = ed_sel_text(&E[e1]); CHECK(tx && !strcmp(tx, "llo")); free(tx); }
+        CHECK(ed_del_sel(&E[e1]) && !strcmp(E[e1].text, "He big_world, x.y\nsecond line") && ed_pos == 2 && E[e1].tlen == (int)strlen(E[e1].text));
+        CHECK(!ed_del_sel(&E[e1]));                                                                  /* nothing selected: nothing removed */
+        text_set(&E[e1], t, (int)strlen(t));
+        ed_word_range(&E[e1], 7, &a, &b); CHECK(a == 6 && b == 15);                                   /* "big_world": _ belongs to a word */
+        ed_word_range(&E[e1], 15, &a, &b); CHECK(a == 15 && b == 16);                                 /* the comma */
+        ed_word_range(&E[e1], 16, &a, &b); CHECK(a == 16 && b == 17);                                 /* the blank */
+        ed_word_range(&E[e1], 20, &a, &b); CHECK(a == 19 && b == 20);                                 /* on the line break: the word before it */
+        ed_word_range(&E[e1], 22, &a, &b); CHECK(a == 21 && b == 27);                                 /* "second" on the next line */
+        CHECK(ed_word_right(&E[e1], 0) == 6 && ed_word_right(&E[e1], 6) == 15 && ed_word_right(&E[e1], 15) == 17);   /* skips the run and the blanks after it */
+        CHECK(ed_word_left(&E[e1], 15) == 6 && ed_word_left(&E[e1], 6) == 0 && ed_word_left(&E[e1], 17) == 15);
+        CHECK(ed_prev_char(&E[e1], 0) == 0 && ed_next_char(&E[e1], E[e1].tlen) == E[e1].tlen);
+        text_set(&E[e1], "a\xc3\xa4" "b", 4);                                                         /* UTF-8: moves by characters */
+        CHECK(ed_next_char(&E[e1], 1) == 3 && ed_prev_char(&E[e1], 3) == 1);
+        ed_anchor = -1; ed_focus = false; ed_pos = 0;
+        clear_all();
+    }
+
     /* a file saved by UMLet at another zoom level (here 20 %): x y w h are zoomed, the points of a relation are NOT */
     {
         const char *z2 = "<diagram program=\"umlet\" version=\"15.1\"><zoom_level>2</zoom_level>"
@@ -16759,9 +16918,9 @@ int main(int argc, char **argv)
 
         /* ---- clipboard: copy / cut / paste of elements ---- */
         if (ctrl && drag == DM_NONE && pal_drag < 0) {
-            if (IsKeyPressed(key_for('c')) && sc) {
+            if (IsKeyPressed(key_for('c')) && sc && !ed_text_selected()) {          /* with selected text in the editor Ctrl+C copies the text instead */
                 clip_copy_ui();
-            } else if (IsKeyPressed(key_for('x'))) {
+            } else if (IsKeyPressed(key_for('x')) && !ed_text_selected()) {
                 if (ed_focus) set_status("leave the text editor (Esc) first: Ctrl+X cuts the selected elements");
                 else if (sc) { clip_copy_ui(); delete_selected(); title_dirty = true; }
             } else if (IsKeyPressed(key_for('v'))) {
@@ -16891,8 +17050,25 @@ int main(int argc, char **argv)
         } else if (!in_canvas && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && drag == DM_NONE && sc == 1 && m.x >= (float)(W - PANEL_W) && m.y > TB_H) {
             Rectangle ed = ed_rect(W, H);
             if (CheckCollisionPointRec(m, ed)) {
+                Elem *ee = &E[sel_first()];
+                static double last_t = -10; static Vector2 last_p; static int clicks = 0;
+                int np = ed_pos_from_mouse(ee, ed, m);
+                double now = GetTime();
+                clicks = (now - last_t < 0.45 && fabsf(m.x - last_p.x) < 5 && fabsf(m.y - last_p.y) < 5) ? clicks + 1 : 1;
+                last_t = now; last_p = m;
+                if (!ed_focus) { ed_pos = np; ed_anchor = -1; }                      /* the first click only places the cursor */
                 ed_focus = true;
-                ed_pos = ed_pos_from_mouse(&E[sel_first()], ed, m);
+                if (clicks == 2) { int a, b; ed_word_range(ee, np, &a, &b); if (b > a) ed_select(ee, a, b); else ed_move(ee, np, false); }          /* double click: the word */
+                else if (clicks >= 3) { int a = line_start(ee, np), b = line_end(ee, np); ed_select(ee, a, b); clicks = 3; }                         /* triple click: the line */
+                else { ed_move(ee, np, shift); ed_drag = true; }                    /* Shift+click extends the selection; dragging selects */
+            }
+        }
+        if (ed_drag) {                                                              /* dragging in the editor selects text */
+            if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || !ed_focus || sc != 1) ed_drag = false;
+            else {
+                Elem *ee = &E[sel_first()];
+                int np = ed_pos_from_mouse(ee, ed_rect(W, H), m);
+                if (np != ed_pos) ed_move(ee, np, true);
             }
         }
 
@@ -49041,11 +49217,12 @@ void RGFW_clipboard_switch(char* newstr) {
 const char* RGFW_readClipboard(size_t* len) {
 	RGFW_ssize_t size = RGFW_readClipboardPtr(NULL, 0);
     RGFW_CHECK_CLIPBOARD();
-    char* str = (char*)RGFW_ALLOC((size_t)size);
+    char* str = (char*)RGFW_ALLOC((size_t)size + 1); /* [amalgam patch] +1 for the terminator */
     RGFW_ASSERT(str != NULL);
     str[0] = '\0';
 
     size = RGFW_readClipboardPtr(str, (size_t)size);
+    if (size > 0) str[size] = '\0'; /* [amalgam patch] RGFW copies exactly `size` bytes when it owns the clipboard */
 
     RGFW_CHECK_CLIPBOARD();
 

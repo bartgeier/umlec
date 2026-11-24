@@ -43,6 +43,7 @@ def view_check(out, pred, msg):
     return pred(x, y, z), msg % ((x, y, z),)
 
 FR = "--frames 520 --exit-save OUT"
+FRL = "--frames 2400 --exit-save OUT"       # for long scripts: the program must still be running when the last step arrives
 SAMPLE4 = 4          # the built-in sample diagram has 4 elements
 scenarios = {
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
@@ -127,6 +128,21 @@ scenarios = {
                           "the sheet should have moved by 100,100 and the Shape stayed at 60,80; view file: %s" % open(out + ".view").read())),
  "drag_without_space_moves_graphic": lambda: run("drag_without_space_moves_graphic", {}, FR, ["drag 140 174 240 274", "wait 500"],
      lambda tmp, out, t: ("<x>160</x>" in open(out).read() and "<y>180</y>" in open(out).read(), "Shape should have moved by 100,100")),
+ "editor_shift_arrows_replace": lambda: run("editor_shift_arrows_replace", {}, FRL,
+     ["click 140 174", "wait 500", "click W-200 cy+122", "wait 500", "key Home", "wait 200", "key Right shift", "key Right shift", "key Right shift", "type x", "wait 500"],
+     lambda tmp, out, t: (any(x.startswith("xpe\n--") for x in texts(out)), "exit-save texts %s" % texts(out))),                  # "Sha" selected and replaced
+ "editor_double_click_selects_word": lambda: run("editor_double_click_selects_word", {}, FR,
+     ["click 140 174", "wait 400", "click W-300 cy+122", "wait 700", "dblclick W-300 cy+122", "wait 400", "type q", "wait 500"],
+     lambda tmp, out, t: (any(x.startswith("q\n--\n-name") for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "editor_select_all_delete": lambda: run("editor_select_all_delete", {}, FR,
+     ["click 140 174", "wait 400", "click W-300 cy+122", "wait 300", "key a ctrl", "key Delete", "wait 500"],
+     lambda tmp, out, t: ("" in texts(out) and not any(x.startswith("Shape") for x in texts(out)) and len(texts(out)) == 4, "exit-save texts %s" % texts(out))),
+ "editor_drag_selects_prefix": lambda: run("editor_drag_selects_prefix", {}, FR,
+     ["click 140 174", "wait 400", "click W-200 cy+122", "wait 700", "drag W-306 cy+122 W-271 cy+122", "wait 300", "type z", "wait 500"],
+     lambda tmp, out, t: (any(x.startswith("z") and "hape".endswith(x.split("\n")[0][1:]) and "\n--\n-name" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "editor_cut_and_paste_text": lambda: run("editor_cut_and_paste_text", {}, FRL,
+     ["click 140 174", "wait 400", "click W-300 cy+122", "wait 700", "dblclick W-300 cy+122", "wait 300", "key x ctrl", "wait 300", "type q", "key v ctrl", "wait 600"],
+     lambda tmp, out, t: (any(x.startswith("qShape\n--\n-name") for x in texts(out)), "exit-save texts %s" % texts(out))),
 }
 
 if __name__ == "__main__":
