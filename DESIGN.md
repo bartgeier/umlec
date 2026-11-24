@@ -587,3 +587,10 @@ element (`uid`) and the editor has focus (`ed_sel()`); anything else silently dr
 - Test-harness note: scenarios with a long script need `FRL` (more frames): with `--frames 520` the program could already have exited when the last
   steps arrived (the likely cause of the occasional unexplained failures seen earlier in `dialog_folder_navigation` and `scrollbar_drag_horizontal`;
   not verified).
+
+### 17.1 Tab menu: copy the tab's name or path (2026-11-24)
+Right click on a tab opens the same kind of small menu as the layer menu (`ctx_kind` 1): header = the tab's file name, rows **Copy name**
+(file name) and **Copy path** (absolute path, resolved against the working directory). An unsaved diagram has neither: the rows are greyed out.
+The menu opens on the mouse PRESS here, so `ctx_fresh` stops that same press from closing it again. Tests: `tab_menu_copy_name`, `tab_menu_copy_path`
+(copy, then paste into the element text and check the saved text); `tab_menu_unsaved_has_nothing_to_copy` only shows that nothing is pasted (weak).
+Not done: selecting text inside the tab itself.

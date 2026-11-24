@@ -143,6 +143,15 @@ scenarios = {
  "editor_cut_and_paste_text": lambda: run("editor_cut_and_paste_text", {}, FRL,
      ["click 140 174", "wait 400", "click W-300 cy+122", "wait 700", "dblclick W-300 cy+122", "wait 300", "key x ctrl", "wait 300", "type q", "key v ctrl", "wait 600"],
      lambda tmp, out, t: (any(x.startswith("qShape\n--\n-name") for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "tab_menu_copy_name": lambda: run("tab_menu_copy_name", {"one.uxf": doc("One")}, "TMP/one.uxf " + FRL,
+     ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 cy+122", "wait 500", "key v ctrl", "wait 800"],        # Copy name, then paste into the element text
+     lambda tmp, out, t: (any("one.uxf" in x and "/" not in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "tab_menu_copy_path": lambda: run("tab_menu_copy_path", {"one.uxf": doc("One")}, "TMP/one.uxf " + FRL,
+     ["rclick 60 58", "wait 500", "click 155 137", "wait 500", "key a ctrl", "wait 300", "click W-300 cy+122", "wait 500", "key v ctrl", "wait 800"],
+     lambda tmp, out, t: (any(x.count("/") >= 2 and "/one.uxf" in x and "tab_menu_copy_path" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+ "tab_menu_unsaved_has_nothing_to_copy": lambda: run("tab_menu_unsaved_has_nothing_to_copy", {}, FRL,
+     ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 cy+122", "wait 500", "key v ctrl", "wait 800"],
+     lambda tmp, out, t: (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
 }
 
 if __name__ == "__main__":

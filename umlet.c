@@ -3008,6 +3008,8 @@ static void elem_set_layer(Elem *e, int layer)
     free(out);
 }
 static bool ctx_open = false;
+static bool ctx_fresh = false;             /* the menu was opened by a mouse PRESS in this very frame: that press must not close it again */
+static int ctx_kind = 0, ctx_tab = 0;      /* 0: the layer menu of the selected elements; 1: the menu of tab `ctx_tab` (copy its name / path) */
 static Vector2 ctx_pos;
 static bool pan_right = false;          /* the current pan started with the right button: a click without movement opens the menu */
 static Vector2 pan_press;
@@ -3017,7 +3019,7 @@ static void ctx_try_open(Vector2 screen)
     int hit = hit_test(to_world(screen));
     if (hit < 0) return;
     if (!E[hit].sel) { sel_clear(); E[hit].sel = true; }
-    ctx_open = true; ctx_pos = screen; dirty = true;
+    ctx_open = true; ctx_kind = 0; ctx_pos = screen; dirty = true;
 }
 /* Raise (+1) or lower (-1) the layer of every selected element. */
 static void layer_shift(int delta)
@@ -3045,17 +3047,32 @@ static void ctx_draw(int W, int H)
     for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); shown = E[i].layer; break; }
     DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
-    text_draw(cnt == 1 ? TextFormat("Layer: %d", shown) : TextFormat("%d elements", cnt), (Vector2){ mr.x + 10, mr.y + 9 }, 17, GRAY);
+    {   const char *tp = ctx_kind == 1 && ctx_tab < ntabs ? tab_path(ctx_tab) : "";
+        if (ctx_kind == 1) {                                          /* tab menu: the header is the tab's file name */
+            char nm[64]; snprintf(nm, sizeof nm, "%s", tp[0] ? GetFileName(tp) : "untitled");
+            text_draw(nm, (Vector2){ mr.x + 10, mr.y + 9 }, 17, GRAY);
+        } else text_draw(cnt == 1 ? TextFormat("Layer: %d", shown) : TextFormat("%d elements", cnt), (Vector2){ mr.x + 10, mr.y + 9 }, 17, GRAY);
+    }
     DrawLine((int)mr.x + 4, (int)(mr.y + 4 + ROW), (int)(mr.x + mw - 4), (int)(mr.y + 4 + ROW), (Color){ 220, 220, 220, 255 });
     for (i = 0; i < 2; i++) {
         Rectangle row = { mr.x + 4, mr.y + 4 + (float)(i + 1)*ROW, mw - 8, ROW };
         bool hover = CheckCollisionPointRec(m, row);
-        if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
-        text_draw(i == 0 ? "Layer +1" : "Layer -1", (Vector2){ row.x + 10, row.y + 5 }, 18, BLACK);
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) pick = i;
+        bool usable = ctx_kind == 0 || (ctx_tab < ntabs && tab_path(ctx_tab)[0]);          /* an unsaved diagram has no name or path to copy */
+        if (hover && usable) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
+        text_draw(ctx_kind == 1 ? (i == 0 ? "Copy name" : "Copy path") : (i == 0 ? "Layer +1" : "Layer -1"), (Vector2){ row.x + 10, row.y + 5 }, 18, usable ? BLACK : (Color){ 160, 160, 160, 255 });
+        if (hover && usable && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) pick = i;
+    }
+    if (pick >= 0 && ctx_kind == 1) {
+        const char *tp = tab_path(ctx_tab);
+        ctx_open = false;
+        if (pick == 0) SetClipboardText(GetFileName(tp));
+        else { char ab[1024]; path_resolve(ab, sizeof ab, GetWorkingDirectory(), tp); SetClipboardText(ab); }
+        set_status(pick == 0 ? "tab name copied" : "tab path copied");
+        return;
     }
     if (pick >= 0) { ctx_open = false; layer_shift(pick == 0 ? 1 : -1); return; }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
+    if (ctx_fresh) ctx_fresh = false;
+    else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
         if (!CheckCollisionPointRec(m, mr)) ctx_open = false;          /* a click elsewhere only closes the menu */
         else if (!CheckCollisionPointRec(m, (Rectangle){ mr.x + 4, mr.y + 4 + ROW, mw - 8, 2.0f*ROW })) ctx_open = false;
     }
@@ -3197,10 +3214,14 @@ static void tabs_input(int W)
 {
     TabBox tb[MAX_TABS]; Rectangle plus;
     Vector2 m = GetMousePosition();
-    bool lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT), mp = IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE);
+    bool lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT), mp = IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE), rp = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
     int i;
-    if ((!lp && !mp) || m.y < TOOL_H || m.y >= TB_H) return;
+    if ((!lp && !mp && !rp) || m.y < TOOL_H || m.y >= TB_H) return;
     tab_layout(W, tb, &plus);
+    if (rp) {                                                     /* right click on a tab: its menu (copy name / path) */
+        for (i = 0; i < ntabs; i++) if (CheckCollisionPointRec(m, tb[i].r)) { ctx_open = true; ctx_fresh = true; ctx_kind = 1; ctx_tab = i; ctx_pos = m; dirty = true; return; }
+        return;
+    }
     for (i = 0; i < ntabs; i++) {
         if (!CheckCollisionPointRec(m, tb[i].r)) continue;
         if (mp || CheckCollisionPointRec(m, tb[i].x)) { tab_switch(i); request_action(AFTER_CLOSE_TAB, NULL); }
