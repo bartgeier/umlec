@@ -13818,26 +13818,43 @@ static float dist_seg(Vector2 p, Vector2 a, Vector2 b)
     return sqrtf(dx*dx + dy*dy);
 }
 
+/* Which element does a click at world point `w` pick?  Like UMLet (ElementUtils.checkForOverlap): of all elements under the point
+ * the one with the HIGHEST LAYER wins; inside a layer the SMALLEST one (by area of its rectangle - so a small element lying on a big
+ * one can always be clicked); on equal areas the one drawn on top.  An arrow counts only near its line.  An arrow that is the only
+ * selected element keeps the click against other arrows. */
 static int hit_test(Vector2 w)
 {
-    int k, i;
-    float tol = 6.0f/cam.zoom;
+    int k, i, best = -1, only = -1;
+    float tol = 6.0f/cam.zoom, best_area = 0;
     ensure_order();
-    for (k = nord - 1; k >= 0; k--) {                  /* the element drawn last (on top) is picked first */
+    if (sel_count() == 1) for (i = 0; i < nE; i++) if (E[i].sel) only = i;
+    for (k = nord - 1; k >= 0; k--) {                  /* top-most first: on ties the first one found stays */
         Elem *e;
+        float area;
+        bool hit = false;
         i = ord[k];
         e = &E[i];
         if (e->kind == K_REL) {
-            int k;
-            for (k = 0; k + 1 < e->npts; k++) {
-                Vector2 a = { e->x + e->pts[k].x, e->y + e->pts[k].y }, b = { e->x + e->pts[k + 1].x, e->y + e->pts[k + 1].y };
-                if (dist_seg(w, a, b) <= tol) return i;
+            int p;
+            for (p = 0; p + 1 < e->npts && !hit; p++) {
+                Vector2 a = { e->x + e->pts[p].x, e->y + e->pts[p].y }, b = { e->x + e->pts[p + 1].x, e->y + e->pts[p + 1].y };
+                if (dist_seg(w, a, b) <= tol) hit = true;
             }
-        } else if (w.x >= e->x && w.x <= e->x + e->w && w.y >= e->y && w.y <= e->y + e->h) {
-            return i;
+        } else hit = w.x >= e->x && w.x <= e->x + e->w && w.y >= e->y && w.y <= e->y + e->h;
+        if (!hit) continue;
+        area = e->w*e->h;
+        if (best < 0 || e->layer > E[best].layer || (e->layer == E[best].layer && area < best_area)) { best = i; best_area = area; }
+        else if (e->layer == E[best].layer && area == best_area) { /* tie: keep the one on top */ }
+    }
+    if (best >= 0 && E[best].kind == K_REL && only >= 0 && only != best && E[only].kind == K_REL) {
+        Elem *e = &E[only];
+        int p;
+        for (p = 0; p + 1 < e->npts; p++) {
+            Vector2 a = { e->x + e->pts[p].x, e->y + e->pts[p].y }, b = { e->x + e->pts[p + 1].x, e->y + e->pts[p + 1].y };
+            if (dist_seg(w, a, b) <= tol) return only;
         }
     }
-    return -1;
+    return best;
 }
 
 /* What is under the mouse on a SELECTED arrow?  m is in screen coordinates.  Order: a point circle, the middle
@@ -15916,6 +15933,25 @@ static int selftest(void)
         CHECK(E[a].z > E[b].z && E[b].z > E[c].z && E[c].z > E[r].z);                                  /* first in the file = highest z */
         CHECK(hit_test((Vector2){ 50, 80 }) == a);                                                     /* the top-most element is picked */
         CHECK(hit_test((Vector2){ 50, 10 }) == r);                                                     /* the arrow is above the boxes */
+        {   /* UMLet's pick rule: highest layer, then the smallest element, then the one on top */
+            int sm = elem_add("UMLClass", 20, 40, 10, 10, "small", 5), big;
+            ensure_order();
+            CHECK(hit_test((Vector2){ 25, 45 }) == sm);                                                  /* a small element on big ones: the small one, though it is below A in the list */
+            E[sm].z = 0;                                                                                  /* ...whatever its stacking */
+            CHECK(hit_test((Vector2){ 25, 45 }) == sm && hit_test((Vector2){ 80, 80 }) == a);
+            text_set(&E[a], "A\nlayer=0", 9); parse_style(&E[a]);
+            text_set(&E[sm], "small\nlayer=-2", 14); parse_style(&E[sm]); touch();
+            big = hit_test((Vector2){ 25, 45 });
+            CHECK(big == a);                                                                              /* a higher layer beats size */
+            text_set(&E[sm], "small", 5); parse_style(&E[sm]); touch();
+            CHECK(hit_test((Vector2){ 25, 45 }) == sm);
+            E[sm].sel = true;                                                                             /* an arrow that is the only selected one keeps the click */
+            E[sm].sel = false; E[r].sel = true;
+            CHECK(hit_test((Vector2){ 50, 10 }) == r);
+            sel_clear();
+            text_set(&E[a], "A", 1); parse_style(&E[a]);
+            elem_free(&E[sm]); memmove(&E[sm], &E[sm + 1], (size_t)(nE - sm - 1)*sizeof(Elem)); nE--; touch(); ensure_order();
+        }
         d = elem_add("UMLClass", 0, 0, 100, 100, "D", 1);                                              /* a new element goes on top of its layer */
         ensure_order();
         CHECK(ord[nord - 2] == d && ord[nord - 1] == r && hit_test((Vector2){ 50, 80 }) == d);

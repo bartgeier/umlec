@@ -558,3 +558,12 @@ on") - we multiplied them by 5 as well, so every arrow came out five times too l
 (mutation-checked). Result: the re-saved file renders at 4460x7630 like the original, 385 px of 34 M differ (the renamed text).
 UMLet rounds sizes to whole units at its zoom, so a few elements differ by up to ~25 % in w/h from the original file; that is in the file itself.
 Our own saves always write zoom_level 10.
+
+## 16. Which element does a click pick? (2026-11-24)
+
+Bug found by the user: in `diagrams.uxf` the small initial state (10x10 at zoom 2, i.e. 50x50) lies inside the big `IDLE_ABC` state. UMLet
+selects the initial state when you click it, cUmlet selected the state. I had picked "the element drawn on top"; UMLet does not
+(`ElementUtils.checkForOverlap`): of the elements under the pointer, the one with the HIGHEST LAYER wins; inside a layer the SMALLEST
+one by area; only then stacking. `hit_test()` now does that; an arrow counts only within 6 px of its line, and an arrow that is the
+only selected element keeps the click against other arrows (UMLet issue #260). Drawing order is unchanged (layer, then file order).
+Tests: selftest (small on big, layer beats size, arrow stays selected; mutation-checked). The ctrl+click / rubber band code paths use hit_test too.
