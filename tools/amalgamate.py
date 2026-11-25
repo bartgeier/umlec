@@ -153,6 +153,18 @@ def _x11_keychar_patches():
 
 PATCHES += _x11_keychar_patches()
 
+# Quiet the compiler for the single file: raylib defines MIN / BIT_CHECK / COLOR_EQUAL in two of its modules with slightly different text
+# (a "redefined" warning once the modules are one file) and a few strstr() results are stored in non-const pointers.
+PATCHES += [
+    ("        #define MIN(a,b) (((a)<(b))?(a):(b))", "        #ifndef MIN\n        #define MIN(a,b) (((a)<(b))?(a):(b))\n        #endif"),
+    ("    #define BIT_CHECK(a,b) ((a) & (1u << (b)))", "    #ifndef BIT_CHECK\n    #define BIT_CHECK(a,b) ((a) & (1u << (b)))\n    #endif"),
+    ("    #define COLOR_EQUAL(col1, col2) ((col1.r == col2.r) && (col1.g == col2.g) && (col1.b == col2.b) && (col1.a == col2.a))",
+     "    #ifndef COLOR_EQUAL\n    #define COLOR_EQUAL(col1, col2) ((col1.r == col2.r) && (col1.g == col2.g) && (col1.b == col2.b) && (col1.a == col2.a))\n    #endif"),
+    ("\n                insertPoint = strstr(text, search);", "\n                insertPoint = (char *)strstr(text, search);"),
+    ("\n            insertPoint = strstr(text, search);", "\n            insertPoint = (char *)strstr(text, search);"),
+    ("        char *ptr = strstr(text, search);", "        char *ptr = (char *)strstr(text, search);"),
+]
+
 # RGFW_readClipboard allocates exactly `size` bytes and, when this program owns the clipboard (e.g. text copied inside the app and pasted
 # back), copies exactly `size` bytes: the returned string has NO terminator and reads garbage after the text.
 PATCHES += [(

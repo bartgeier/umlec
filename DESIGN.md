@@ -594,3 +594,11 @@ Right click on a tab opens the same kind of small menu as the layer menu (`ctx_k
 The menu opens on the mouse PRESS here, so `ctx_fresh` stops that same press from closing it again. Tests: `tab_menu_copy_name`, `tab_menu_copy_path`
 (copy, then paste into the element text and check the saved text); `tab_menu_unsaved_has_nothing_to_copy` only shows that nothing is pasted (weak).
 Not done: selecting text inside the tab itself.
+
+## 18. Building the single file (2026-11-25)
+
+The user compiled `dist/umlet.c` with a bare `gcc umlet.c -o umlet` and got ~1000 "undefined reference" errors (math, X11, GLX): the library flags
+were missing, not a code problem. Changes: `dist/build.sh` (picks the right line for Linux / macOS / MSYS2), a clearer note at the top of the
+file, and amalgam patches that remove the 6 warnings a plain compile used to print (MIN / BIT_CHECK / COLOR_EQUAL redefinitions guarded with
+`#ifndef`, three `strstr` results cast). A plain `gcc umlet.c ... -l...` now prints no warnings on gcc 16 (clang prints a few of its own).
+Still untested on Windows and macOS.

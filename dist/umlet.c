@@ -6,6 +6,9 @@
  *   Linux  (X11 / Xwayland):  cc -std=gnu99 -O2 -w umlet.c -o umlet -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
  *   Windows (MinGW-w64):      gcc -std=gnu99 -O2 -w umlet.c -o umlet.exe -lgdi32 -lwinmm -lopengl32 -mwindows
  *   macOS:                    clang -std=gnu99 -O2 -w umlet.c -o umlet -framework Cocoa -framework OpenGL -framework IOKit -framework CoreVideo
+ * Or simply run ./build.sh (next to this file), which picks the right line.
+ * ALWAYS keep the -l / -framework library flags: a plain `cc umlet.c` stops with about a thousand "undefined reference" link errors
+ * (the file contains the window and graphics library, which calls into X11, OpenGL and the math library).
  * Only the Linux build has been tested.  Windows and macOS are untested (no such system available to the author).
  * (-w silences warnings in the bundled third-party code; the application code itself is warning-free under
  *  -Wall -Wextra -pedantic when built from the separate project sources.)
@@ -89589,7 +89592,9 @@ void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp)
         unsigned short bPixel = 0;
         unsigned short aPixel = 0;
 
+        #ifndef MIN
         #define MIN(a,b) (((a)<(b))?(a):(b))
+        #endif
 
         for (int y = 0; y < image->height; y++)
         {
@@ -99149,7 +99154,9 @@ extern void UnloadFontDefault(void);
 // Load raylib default font
 extern void LoadFontDefault(void)
 {
+    #ifndef BIT_CHECK
     #define BIT_CHECK(a,b) ((a) & (1u << (b)))
+    #endif
 
     // Check to see if the font for an image has already been allocated,
     // and if no need to upload, then return
@@ -99405,7 +99412,9 @@ Font LoadFontFromImage(Image image, Color key, int firstChar)
     #define MAX_GLYPHS_FROM_IMAGE   256     // Maximum number of glyphs supported on image scan
 #endif
 
+    #ifndef COLOR_EQUAL
     #define COLOR_EQUAL(col1, col2) ((col1.r == col2.r) && (col1.g == col2.g) && (col1.b == col2.b) && (col1.a == col2.a))
+    #endif
 
     Font font = GetFontDefault();
 
@@ -100866,7 +100875,7 @@ char *TextReplace(const char *text, const char *search, const char *replacement)
             //  - 'text' points to the remainder of text after "end of replace"
             while (count > 0)
             {
-                insertPoint = strstr(text, search);
+                insertPoint = (char *)strstr(text, search);
                 lastReplacePos = (int)(insertPoint - text);
 
                 memcpy(tempPtr, text, lastReplacePos);
@@ -100929,7 +100938,7 @@ char *TextReplaceAlloc(const char *text, const char *search, const char *replace
         //  - 'text' points to the remainder of text after "end of replace"
         while (count > 0)
         {
-            insertPoint = strstr(text, search);
+            insertPoint = (char *)strstr(text, search);
             lastReplacePos = (int)(insertPoint - text);
 
             memcpy(temp, text, lastReplacePos);
@@ -101175,7 +101184,7 @@ int TextFindIndex(const char *text, const char *search)
 
     if (text != NULL)
     {
-        char *ptr = strstr(text, search);
+        char *ptr = (char *)strstr(text, search);
 
         if (ptr != NULL) position = (int)(ptr - text);
     }

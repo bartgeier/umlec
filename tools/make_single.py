@@ -65,6 +65,9 @@ def main():
  *   Linux  (X11 / Xwayland):  cc -std=gnu99 -O2 -w umlet.c -o umlet -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
  *   Windows (MinGW-w64):      gcc -std=gnu99 -O2 -w umlet.c -o umlet.exe -lgdi32 -lwinmm -lopengl32 -mwindows
  *   macOS:                    clang -std=gnu99 -O2 -w umlet.c -o umlet -framework Cocoa -framework OpenGL -framework IOKit -framework CoreVideo
+ * Or simply run ./build.sh (next to this file), which picks the right line.
+ * ALWAYS keep the -l / -framework library flags: a plain `cc umlet.c` stops with about a thousand "undefined reference" link errors
+ * (the file contains the window and graphics library, which calls into X11, OpenGL and the math library).
  * Only the Linux build has been tested.  Windows and macOS are untested (no such system available to the author).
  * (-w silences warnings in the bundled third-party code; the application code itself is warning-free under
  *  -Wall -Wextra -pedantic when built from the separate project sources.)
