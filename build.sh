@@ -8,7 +8,9 @@
 #
 #   Test options go at the end:   ./build.sh test --filter=undo.*      ./build.sh test --list-tests
 #
-# Fresh copy?  amalgam/ is not in git: fetch third_party/ (see DESIGN.md) and generate it once, and again whenever the script changes:
+# Fresh copy?  third_party/ and amalgam/ are not in git. Fetch the sources, then generate amalgam/ (again whenever the script changes):
+#   git clone https://github.com/raysan5/raylib.git third_party/raylib-src && git -C third_party/raylib-src checkout f599422
+#   git clone https://github.com/raysan5/raygui.git third_party/raygui-src && git -C third_party/raygui-src checkout 2a3c479
 #   python3 tools/amalgamate.py third_party/raylib-src/src third_party/raygui-src amalgam
 #
 # Linux / macOS / MSYS2 (only Linux is tested).  Another compiler:  CC=clang ./build.sh
