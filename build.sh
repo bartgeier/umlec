@@ -1,7 +1,17 @@
 #!/bin/sh
-# Build cUmlet (and the smoke-test demo) against the amalgamated raylib.
-# Linux / macOS / MSYS2.  Regenerate the amalgam first with:
+# Build cUmlet.
+#
+#   ./build.sh               raylib, the app and a small demo      -> ./umlet, ./hello
+#   ./build.sh test          build and run the unit tests          -> tests/run_tests
+#   ./build.sh test single   the same tests against dist/umlet.c   -> tests/run_tests
+#   ./build.sh single        regenerate dist/umlet.c, compile it   -> dist/umlet_single
+#
+#   Test options go at the end:   ./build.sh test --filter=undo.*      ./build.sh test --list-tests
+#
+# Fresh copy?  amalgam/ is not in git: fetch third_party/ (see DESIGN.md) and generate it once, and again whenever the script changes:
 #   python3 tools/amalgamate.py third_party/raylib-src/src third_party/raygui-src amalgam
+#
+# Linux / macOS / MSYS2 (only Linux is tested).  Another compiler:  CC=clang ./build.sh
 set -e
 cd "$(dirname "$0")"
 case "$(uname -s)" in
