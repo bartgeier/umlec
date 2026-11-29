@@ -16,3 +16,5 @@
 /dist/umlet
 /dist/umlet.exe
 __pycache__/
+# pictures exported at double size (generated)
+*@2x.png

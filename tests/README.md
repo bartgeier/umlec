@@ -37,7 +37,7 @@ Steps (`tools/release_check.py`): amalgam/ and dist/umlet.c up to date; app and 
 single file builds; unit tests (gcc, clang, single file; also in 10 random orders); unit tests with AddressSanitizer + UBSan (no leak check);
 exported pictures equal the references in `tests/pictures/`; the UI suite 3 times. Output and logs: `build/release/`.
 
-**Reference pictures:** `tests/pictures/*.uxf` and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
+**Reference pictures:** `tests/pictures/*.uxf` (among them `diagrams_zoom2`, saved by UMLet at 20 % zoom) and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
 the drawing matches UMLet. They are drawn in software (`LIBGL_ALWAYS_SOFTWARE`), so the graphics card does not matter; another Mesa version may still
 differ slightly.
 After an intended drawing change, look at `build/release/*-diff.png` (changed pixels in red) before updating.
