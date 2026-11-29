@@ -135,7 +135,7 @@ static int amalgam_x11_keychars(Display *dpy, int keycode, unsigned state, u32 o
     return 0;
 }
 
-/* ---- test hooks used by `umlet --keychar` and --selftest (no real key events involved) ---- */
+/* ---- test hooks used by `umlet --keychar` and the unit tests (no real key events involved) ---- */
 u32 amalgam_compose_test(unsigned dead, u32 base);
 u32 amalgam_compose_test(unsigned dead, u32 base) { return amalgam_compose(dead, base); }
 u32 amalgam_keysym_test(int keycode, unsigned state);

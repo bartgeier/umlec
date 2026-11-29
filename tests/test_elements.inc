@@ -1,0 +1,123 @@
+/* test_elements.inc -- included by tests.c (one translation unit with the application); not compiled on its own */
+
+/* palettes: every item is a valid element; placing copies it faithfully */
+APP_TEST(palettes, items_are_valid_and_placing_copies)
+{
+    int c;
+    palettes_init();
+    int pi, ii, inh = -1, dec = -1, ini = -1, act = -1, n;
+    EXPECT_TRUE(npal == 4);
+    for (pi = 0; pi < npal; pi++) {
+        EXPECT_TRUE(PAL[pi].n > 0);
+        for (ii = 0; ii < PAL[pi].n; ii++) {
+            const Elem *t = &PAL[pi].it[ii].e;
+            EXPECT_TRUE(t->parsed && t->w > 0 && t->h > 0);
+            if (t->kind == K_REL) EXPECT_TRUE(t->npts >= 2);
+            if (!strcmp(PAL[pi].it[ii].name, "Inheritance")) inh = ii;
+            if (!strcmp(PAL[pi].it[ii].name, "Decision")) dec = ii;
+            if (!strcmp(PAL[pi].it[ii].name, "Initial")) ini = ii;
+            if (!strcmp(PAL[pi].it[ii].name, "Actor")) act = ii;
+        }
+    }
+    EXPECT_TRUE(PAL[0].it[inh].e.ltok == 2 && PAL[0].it[inh].e.rtok == 0);       /* lt=<<- : hollow head at the start */
+    EXPECT_TRUE(PAL[1].it[dec].e.stype == ST_DECISION && PAL[1].it[ini].e.stype == ST_INITIAL);
+    EXPECT_TRUE(PAL[2].it[act].e.shape == SH_ACTOR);
+    n = nE;
+    c = place_template(&PAL[0].it[inh].e, 100, 200);
+    EXPECT_TRUE(nE == n + 1 && E[c].kind == K_REL && E[c].npts == 2 && E[c].sel && E[c].x == 100 && E[c].y == 200);
+    EXPECT_TRUE(E[c].pts != PAL[0].it[inh].e.pts && E[c].pts[1].x == 110);       /* deep copy, not shared */
+    E[c].parsed = false;
+    parse_style(&E[c]);
+    EXPECT_TRUE(E[c].ltok == 2);
+    c = place_template(&PAL[0].it[0].e, 0, 0);                              /* class: text copied */
+    EXPECT_TRUE(E[c].kind == K_BOX && !strncmp(E[c].text, "ClassName", 9) && E[c].text != PAL[0].it[0].e.text);
+}
+
+/* which handle is hit, and the rectangle it produces */
+APP_TEST(boxes, resize_handles)
+{
+    Rectangle sr = { 100, 100, 200, 100 }, r;
+    int hx = 9, hy = 9;
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 100, 100 }, &hx, &hy) && hx == -1 && hy == -1);      /* top-left corner */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 200, 100 }, &hx, &hy) && hx == 0 && hy == -1);       /* top middle */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 300, 100 }, &hx, &hy) && hx == 1 && hy == -1);       /* top-right */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 300, 150 }, &hx, &hy) && hx == 1 && hy == 0);        /* right middle */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 300, 200 }, &hx, &hy) && hx == 1 && hy == 1);        /* bottom-right */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 200, 200 }, &hx, &hy) && hx == 0 && hy == 1);        /* bottom middle */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 100, 200 }, &hx, &hy) && hx == -1 && hy == 1);       /* bottom-left */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 100, 150 }, &hx, &hy) && hx == -1 && hy == 0);       /* left middle */
+    EXPECT_TRUE(handle_hit(sr, (Vector2){ 106, 94 }, &hx, &hy) && hx == -1 && hy == -1);       /* within 8 px counts */
+    EXPECT_TRUE(!handle_hit(sr, (Vector2){ 200, 150 }, &hx, &hy));                             /* the centre is not a handle */
+    EXPECT_TRUE(!handle_hit(sr, (Vector2){ 120, 120 }, &hx, &hy));                             /* too far from any handle */
+    {   /* small boxes: no edge-middle handles where they would sit on top of the corners */
+        Rectangle tiny = { 100, 100, 20, 20 };
+        EXPECT_TRUE(!handle_hit(tiny, (Vector2){ 110, 100 }, &hx, &hy) || (hx != 0 || hy != -1));
+        EXPECT_TRUE(handle_hit(tiny, (Vector2){ 120, 120 }, &hx, &hy) && hx == 1 && hy == 1);
+        EXPECT_TRUE(!handle_exists(tiny, 0, -1) && !handle_exists(tiny, -1, 0) && handle_exists(sr, 0, -1) && !handle_exists(sr, 0, 0));
+    }
+    /* resizing: the opposite edge stays put, moved edges snap to the 10-unit grid, minimum size 20 */
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, 1, 1, (Vector2){ 253, 171 });      /* bottom-right */
+    EXPECT_TRUE(r.x == 100 && r.y == 100 && r.width == 150 && r.height == 70);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, -1, 0, (Vector2){ 63, 999 });      /* left middle: only x changes */
+    EXPECT_TRUE(r.x == 60 && r.width == 140 && r.y == 100 && r.height == 50);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, -1, -1, (Vector2){ 71, 58 });      /* top-left: right and bottom fixed */
+    EXPECT_TRUE(r.x == 70 && r.y == 60 && r.x + r.width == 200 && r.y + r.height == 150);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, 0, 1, (Vector2){ 5000, 200 });     /* bottom middle: width untouched */
+    EXPECT_TRUE(r.x == 100 && r.width == 100 && r.height == 100);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, 0, -1, (Vector2){ -5000, 80 });    /* top middle: x untouched */
+    EXPECT_TRUE(r.x == 100 && r.width == 100 && r.y == 80 && r.height == 70);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, -1, 0, (Vector2){ 400, 0 });       /* dragged past the other edge: min 20 */
+    EXPECT_TRUE(r.width == 20 && r.x + r.width == 200);
+    r = resize_rect((Rectangle){ 100, 100, 100, 50 }, 1, 1, (Vector2){ 0, 0 });          /* dragged past the origin: min 20 */
+    EXPECT_TRUE(r.x == 100 && r.y == 100 && r.width == 20 && r.height == 20);
+    EXPECT_TRUE(handle_cursor(1, 1) == CUR_SE && handle_cursor(-1, -1) == CUR_NW &&         /* each corner gets its OWN direction: */
+          handle_cursor(1, -1) == CUR_NE && handle_cursor(-1, 1) == CUR_SW &&         /* bottom corners point down, top corners up */
+          handle_cursor(1, 0) == CUR_EW && handle_cursor(-1, 0) == CUR_EW &&
+          handle_cursor(0, -1) == CUR_NS && handle_cursor(0, 1) == CUR_NS);
+}
+
+/* window (inside only) vs crossing (touching) */
+APP_TEST(selection, rubber_band)
+{
+    int ba, bb, rl, cnt;
+    clear_all(); nglue = 0; sel_clear(); cam.zoom = 1;
+    ba = elem_add("UMLClass", 0, 0, 100, 50, "A", 1);
+    bb = elem_add("UMLClass", 200, 0, 100, 50, "B", 1);
+    rl = elem_add("Relation", 90, 15, 120, 20, "lt=<-", 5);
+    parse_pts(&E[rl], "10;10;110;10");                    /* abs (100,25) -> (200,25) */
+    /* rectangle around A only */
+    cnt = rubber_select((Rectangle){ -10, -10, 130, 80 }, false);
+    EXPECT_TRUE(cnt == 1 && E[ba].sel && !E[bb].sel && !E[rl].sel);            /* inside: A (relation's far end is outside) */
+    sel_clear();
+    cnt = rubber_select((Rectangle){ -10, -10, 130, 80 }, true);
+    EXPECT_TRUE(E[ba].sel && !E[bb].sel && E[rl].sel);                          /* touching: A and the relation that starts at A */
+    /* rectangle that cuts through A and B */
+    sel_clear();
+    cnt = rubber_select((Rectangle){ 50, 10, 200, 20 }, false);
+    EXPECT_TRUE(cnt == 1 && E[rl].sel && !E[ba].sel && !E[bb].sel);            /* only the relation is completely inside; A and B are cut */
+    sel_clear();
+    cnt = rubber_select((Rectangle){ 50, 10, 200, 20 }, true);
+    EXPECT_TRUE(cnt == 3 && E[ba].sel && E[bb].sel && E[rl].sel);               /* everything touched */
+    /* rectangle containing everything */
+    sel_clear();
+    cnt = rubber_select((Rectangle){ -20, -20, 400, 120 }, false);
+    EXPECT_TRUE(cnt == 3);
+    /* a click (zero-size rectangle) selects nothing, even right next to a relation */
+    sel_clear();
+    EXPECT_TRUE(rubber_select((Rectangle){ 150, 28, 0, 0 }, true) == 0 && rubber_select((Rectangle){ 150, 28, 0, 0 }, false) == 0);
+    /* exactly touching the edge counts as inside (>= / <=) */
+    sel_clear();
+    EXPECT_TRUE(rubber_select((Rectangle){ 0, 0, 100, 50 }, false) == 1 && E[ba].sel);
+    clear_all();
+}
+
+/* the toolbar buttons create complete elements (a wrong hard-coded length once cut the class text to "+method(): vo") */
+APP_TEST(boxes, toolbar_buttons_create_complete_elements)
+{
+    int c = new_element(1280, 800, 0), n = new_element(1280, 800, 1), r = new_element(1280, 800, 2);
+    EXPECT_STREQ(E[c].text, "ClassName\n--\n-field: int\n--\n+method(): void");
+    EXPECT_EQ(E[c].tlen, (int)strlen(E[c].text));
+    EXPECT_STREQ(E[n].text, "Note");
+    EXPECT_STREQ(E[r].text, "lt=<-");
+    EXPECT_EQ(E[r].npts, 2);
+}

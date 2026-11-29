@@ -2,6 +2,8 @@
 *.o
 /umlet
 /hello
+/tests/run_tests
+/umlet_test_tmp/
 # generated
 /amalgam/
 /bench/

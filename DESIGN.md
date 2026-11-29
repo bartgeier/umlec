@@ -602,3 +602,17 @@ were missing, not a code problem. Changes: `dist/build.sh` (picks the right line
 file, and amalgam patches that remove the 6 warnings a plain compile used to print (MIN / BIT_CHECK / COLOR_EQUAL redefinitions guarded with
 `#ifndef`, three `strstr` results cast). A plain `gcc umlet.c ... -l...` now prints no warnings on gcc 16 (clang prints a few of its own).
 Still untested on Windows and macOS.
+
+## 19. Unit tests in tests/ with utest.h (2026-11-29)
+
+The tests left `umlet.c`: the single `selftest()` function and `--selftest` are gone. `./build.sh test [single] [--filter=...]` runs 40 named
+tests (see `tests/README.md`). Earlier sections of this document that say "selftest" refer to these tests.
+- Framework utest.h (public domain, commit fc4715d), vendored unchanged. It must be included BEFORE `umlet.c` (it uses names that raylib
+  defines as macros). One translation unit: `tests/tests.c` includes `umlet.c` (main renamed) and `test_*.inc`.
+- Migration: the old blocks were sliced by a script into topic files; all 312 old checks are there (the old "temp folder removed" check is
+  now `tree_remove()`), and a line comparison found one lost setup call (`palettes_init`), fixed. Each test starts from `reset_world()`.
+  Verified: all pass alone, in random orders, under AddressSanitizer + UBSan (including raylib), and 5 deliberate breakages are each caught
+  by the expected test.
+- Found by the sanitizer / the follow-up scan: a test passed a wrong text length (read past the string), and the APPLICATION had the same
+  kind of bug: the toolbar "Class" button created "+method(): vo" (length 41 for 43 characters). `elem_add` now accepts -1 = strlen; test added.
+- UI tests: the editor scenarios assumed a 508 px high window; `tools/xsend_script.c` now computes the editor position (`ed1`).

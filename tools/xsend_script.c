@@ -8,7 +8,7 @@
  *   wait MS
  *   key KEYSYM [ctrl] [shift]    e.g. key o ctrl / key Return / key Escape
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
- *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N
+ *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N, or ed1 (first editor line)
  *   rclick X Y | rdrag X1 Y1 X2 Y2   the same with the RIGHT button
  *   wheel up|down [ctrl|shift]   one wheel notch over the canvas centre
  *   drag X1 Y1 X2 Y2 [ctrl|shift]  press at 1, move in steps, release at 2 (left button), optionally with a modifier key held
@@ -85,7 +85,9 @@ static void key(const char *name, int ctrl, int shift)
 static int expr(const char *t)           /* cx, cy, W, H with +N / -N; or a plain number */
 {
     int base = 0; const char *p = t;
-    if (!strncmp(p, "cx", 2)) { base = W/2; p += 2; } else if (!strncmp(p, "cy", 2)) { base = H/2; p += 2; }
+    if (!strncmp(p, "ed1", 3)) {                        /* middle of the first line of the property editor (see ed_rect() in umlet.c) */
+        int ph = H/2 < 150 ? 150 : (H/2 > 420 ? 420 : H/2); base = 72 + ph + 36 + 14; p += 3; }
+    else if (!strncmp(p, "cx", 2)) { base = W/2; p += 2; } else if (!strncmp(p, "cy", 2)) { base = H/2; p += 2; }
     else if (p[0] == 'W') { base = W; p++; } else if (p[0] == 'H') { base = H; p++; }
     return base + (*p ? atoi(p) : 0);
 }
