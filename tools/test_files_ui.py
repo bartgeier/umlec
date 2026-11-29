@@ -7,7 +7,7 @@ windows are never touched.  Needs an X11 display (Xwayland is fine).  Run from t
 import os, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UMLET = os.path.join(ROOT, "umlet")
+UMLET = os.environ.get("UMLET_BIN") or os.path.join(ROOT, "umlet")     # the release check tests its own build
 SCR = os.environ.get("SCRATCH") or tempfile.mkdtemp(prefix="umlet_ui_")
 HELPER = os.path.join(SCR, "xsend_script")
 
@@ -98,17 +98,17 @@ scenarios = {
  "dialog_folder_navigation": lambda: run("dialog_folder_navigation", {"top.uxf": doc("Top"), "sub/inner.uxf": doc("Inner")}, FR,
      ["key o ctrl", "wait 600", "dbl row 1", "wait 500", "dbl row 1", "wait 900"],            # rows: "..", "sub/", "top.uxf" -> enter sub, open inner.uxf
      lambda tmp, out, t: (texts(out) == ["Inner"], "exit-save has %s" % texts(out))),
- "scrollbar_drag_vertical": lambda: run("scrollbar_drag_vertical", {}, os.path.join(ROOT, "diagrams.uxf") + " --view -108 -180 1 " + FR,   # the thumb starts at the top of the track
+ "scrollbar_drag_vertical": lambda: run("scrollbar_drag_vertical", {}, os.path.join(ROOT, "tests", "pictures", "diagrams.uxf") + " --view -108 -180 1 " + FR,   # the thumb starts at the top of the track
      ["drag W-327 84 W-327 184", "wait 600"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 300 < y - (-180) < 6000 and abs(x - (-108)) < 1, "view after drag: %s")),
- "scrollbar_drag_horizontal": lambda: run("scrollbar_drag_horizontal", {}, os.path.join(ROOT, "diagrams.uxf") + " --view -108 -180 1 " + FR,
+ "scrollbar_drag_horizontal": lambda: run("scrollbar_drag_horizontal", {}, os.path.join(ROOT, "tests", "pictures", "diagrams.uxf") + " --view -108 -180 1 " + FR,
      ["drag 12 H-7 112 H-7", "wait 600"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 200 < x - (-108) < 3500 and abs(y - (-180)) < 1, "view after drag: %s")),
- "wheel_scrolls_vertically": lambda: run("wheel_scrolls_vertically", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down", "wait 500"],
+ "wheel_scrolls_vertically": lambda: run("wheel_scrolls_vertically", {}, os.path.join(ROOT, "tests", "pictures", "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: x == 0 and y > 20 and z == 1, "view after wheel down: %s")),
- "wheel_shift_scrolls_sideways": lambda: run("wheel_shift_scrolls_sideways", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down shift", "wait 500"],
+ "wheel_shift_scrolls_sideways": lambda: run("wheel_shift_scrolls_sideways", {}, os.path.join(ROOT, "tests", "pictures", "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel down shift", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: x > 20 and y == 0 and z == 1, "view after shift+wheel down: %s")),
- "wheel_ctrl_zooms": lambda: run("wheel_ctrl_zooms", {}, os.path.join(ROOT, "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel up ctrl", "wait 500"],
+ "wheel_ctrl_zooms": lambda: run("wheel_ctrl_zooms", {}, os.path.join(ROOT, "tests", "pictures", "diagrams.uxf") + " --view 0 0 1 " + FR, ["wheel up ctrl", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: z > 1.05, "view after ctrl+wheel up: %s")),
  "drag_empty_sheet_pans": lambda: run("drag_empty_sheet_pans", {}, FR, ["drag 400 400 300 300", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48 and z == 1, "view after dragging the empty sheet 100 px up-left: %s")),

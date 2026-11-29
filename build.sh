@@ -11,6 +11,7 @@ cUmlet build script
   ./build.sh test           build and run the unit tests                -> tests/run_tests
   ./build.sh test single    the same tests against dist/umlet.c         -> tests/run_tests
   ./build.sh single         regenerate dist/umlet.c and compile it      -> dist/umlet_single
+  ./build.sh release        slow, thorough check before a release (about 12 min) -> build/release/
   ./build.sh help           show this help (also: no arguments)
 
 Examples
@@ -19,6 +20,8 @@ Examples
   ./build.sh test --list-tests                 names of all unit tests
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler
+  ./build.sh release --ui-runs 1               shorter release check (reports itself as incomplete)
+  ./build.sh release --update-pictures         accept an intended change of the drawing
 
 UI tests (they use ./umlet, so build the app first; Linux/X11, about 3 minutes)
   ./build.sh app && python3 tools/test_files_ui.py
@@ -35,7 +38,7 @@ HELP
 }
 
 case "$1" in
-  app|single|test) ;;
+  app|single|test|release) ;;
   ""|help|-h|--help) usage; exit 0 ;;
   *) echo "build.sh: unknown command '$1'" >&2; echo >&2; usage >&2; exit 1 ;;
 esac
@@ -47,6 +50,10 @@ case "$(uname -s)" in
 esac
 CC=${CC:-cc}
 
+if [ "$1" = "release" ]; then
+  shift
+  exec python3 tools/release_check.py "$@"
+fi
 if [ "$1" = "single" ]; then
   # Single-file distribution: regenerate dist/umlet.c from the project sources and compile it on its own.
   python3 tools/make_single.py

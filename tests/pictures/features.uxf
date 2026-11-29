@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1"><zoom_level>10</zoom_level>
+<element><id>UMLClass</id><coordinates><x>20</x><y>20</y><w>180</w><h>110</h></coordinates><panel_attributes>Class
+--
+_underline_
+*bold*
+/italic/
+*/bold italic/*
+a * b stays</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLClass</id><coordinates><x>220</x><y>20</y><w>150</w><h>80</h></coordinates><panel_attributes>half transparent
+--
+transparency=50
+bg=yellow</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLClass</id><coordinates><x>290</x><y>60</y><w>150</w><h>80</h></coordinates><panel_attributes>on top
+layer=1
+bg=light_gray
+transparency=0</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLClass</id><coordinates><x>460</x><y>20</y><w>140</w><h>80</h></coordinates><panel_attributes>dashed, lw=3
+lt=.
+lw=3</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLClass</id><coordinates><x>620</x><y>20</y><w>150</w><h>90</h></coordinates><panel_attributes>right
+bottom
+halign=right
+valign=bottom
+bg=#80c0ff</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLNote</id><coordinates><x>20</x><y>160</y><w>180</w><h>80</h></coordinates><panel_attributes>Note
+*thick border*
+lw=3</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLNote</id><coordinates><x>220</x><y>160</y><w>150</w><h>80</h></coordinates><panel_attributes>Note
+fg=red
+bg=green</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLState</id><coordinates><x>390</x><y>160</y><w>150</w><h>100</h></coordinates><panel_attributes>State
+--
+entry: x
+exit: y</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLState</id><coordinates><x>560</x><y>160</y><w>150</w><h>100</h></coordinates><panel_attributes>Top state
+--
+stays centered
+valign=top
+halign=center</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>40</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=initial</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>100</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=final</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>160</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=decision</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>220</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=termination</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>280</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=flow_final</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLSpecialState</id><coordinates><x>340</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=history_shallow</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLUseCase</id><coordinates><x>420</x><y>280</y><w>140</w><h>60</h></coordinates><panel_attributes>Use case</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>UMLActor</id><coordinates><x>600</x><y>270</y><w>60</w><h>110</h></coordinates><panel_attributes>Actor</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>360</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=-
+-</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>400</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=-&gt;
+-&gt;</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>440</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=&lt;&lt;-
+&lt;&lt;-</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>480</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=&lt;&lt;&lt;&lt;-
+&lt;&lt;&lt;&lt;-</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>520</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=&lt;&lt;&lt;&lt;&lt;-
+&lt;&lt;&lt;&lt;&lt;-</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>560</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=.&gt;
+.&gt;</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>20</x><y>600</y><w>220</w><h>30</h></coordinates><panel_attributes>lt=&lt;-&gt;
+&lt;-&gt;</panel_attributes><additional_attributes>10;20;200;20</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>270</x><y>390</y><w>300</w><h>60</h></coordinates><panel_attributes>lt=&lt;-&gt;
+m1=1..*
+m2=0..1
+r1=owner
+r2=items
+middle text</panel_attributes><additional_attributes>10;30;280;30</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>270</x><y>470</y><w>300</w><h>60</h></coordinates><panel_attributes>lt=-&gt;
+m1=moved
+m1pos=10,15
+cbase=d
+below
+fg=blue</panel_attributes><additional_attributes>10;30;280;30</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>620</x><y>400</y><w>100</w><h>180</h></coordinates><panel_attributes>lt=&lt;&lt;-&gt;&gt;
+m1=start
+m2=end
+r1=a\nb
+vertical</panel_attributes><additional_attributes>10;10;10;170</additional_attributes></element>
+<element><id>Relation</id><coordinates><x>300</x><y>560</y><w>220</w><h>80</h></coordinates><panel_attributes>lt=-&gt;
+angled</panel_attributes><additional_attributes>10;60;80;60;80;10;200;10</additional_attributes></element>
+</diagram>

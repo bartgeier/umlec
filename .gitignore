@@ -4,6 +4,7 @@
 /hello
 /tests/run_tests
 /umlet_test_tmp/
+/build/
 # generated
 /amalgam/
 /bench/

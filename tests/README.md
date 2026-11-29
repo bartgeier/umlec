@@ -21,3 +21,17 @@ No window is opened. The tests that need files make a temporary folder `umlet_te
     python3 tools/test_files_ui.py [scenario ...]
 
 They start the program and send events to its own window only. Linux with X11 / Xwayland; about 3 minutes for all. After a script the helper stops the program with SIGTERM.
+
+## Release check (slow and thorough)
+
+    ./build.sh release                       # everything, about 12 minutes; stops at the first failure
+    ./build.sh release --ui-runs 1           # shorter; reports itself as INCOMPLETE (exit code 2)
+    ./build.sh release --update-pictures     # accept an intended change of the drawing
+
+Steps (`tools/release_check.py`): amalgam/ and dist/umlet.c up to date; app and tests build with gcc and clang without warnings; the
+single file builds; unit tests (gcc, clang, single file; also in 10 random orders); unit tests with AddressSanitizer + UBSan (no leak check);
+exported pictures equal the references in `tests/pictures/`; the UI suite 3 times. Output and logs: `build/release/`.
+
+**Reference pictures:** `tests/pictures/*.uxf` and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
+the drawing matches UMLet. They depend on the graphics driver: on another computer, create them anew (`--update-pictures`) first.
+After an intended drawing change, look at `build/release/*-diff.png` (changed pixels in red) before updating.

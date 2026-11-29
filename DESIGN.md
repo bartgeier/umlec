@@ -627,3 +627,10 @@ SIGTERM after the last step (the app treats it like the frame limit: save `--exi
 `--exit-save`), `--frames 3600` is only a safety net, and the helper reports whether the app had already exited by itself or crashed (a crash now
 fails the scenario). Quit scenarios check "exited by itself" instead of a duration (verified: they fail if the app no longer quits).
 Result: 191-192 s, three full runs with 43/43. Remaining overhead: start-up, fixed pauses (96 s of scripted waits in total).
+
+## 21. Release check (2026-11-29)
+
+`./build.sh release` (`tools/release_check.py`, steps in tests/README.md): the thorough counterpart of the fast `./build.sh test`. Verified to
+fail on a stale dist/umlet.c, on a compiler warning and on a 0.5-unit change of the text line spacing (it also found a stale amalgam on its first
+run). Reference pictures in tests/pictures/ are our own exports (`tools/png_same.c`, tolerance 2 per channel). Known gap seen in the reference
+picture: `type=history_shallow` / `history_deep` draw an empty circle (UMLet shows H / H*).
