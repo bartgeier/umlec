@@ -33,6 +33,11 @@
 
 static Display *d; static Window w; static int W, H;
 
+/* The program may quit on a key or button PRESS (answering "Save changes?"), so the window can be gone before the release is sent.
+ * That is not an error of the test. A program that crashed is still reported: its exit status is checked at the end. */
+static int (*default_x_error)(Display *, XErrorEvent *);
+static int on_x_error(Display *dp, XErrorEvent *e) { return e->error_code == BadWindow ? 0 : default_x_error(dp, e); }
+
 static Window find_win(Window x)
 {
     Window root, parent, *kids = NULL; unsigned n = 0, i; char *name = NULL; Window r = 0;
@@ -123,6 +128,7 @@ int main(int argc, char **argv)
     if (!f) { perror("script"); return 2; }
     d = XOpenDisplay(NULL);
     if (!d) { fprintf(stderr, "no display\n"); return 2; }
+    default_x_error = XSetErrorHandler(on_x_error);
     while (fgets(line, sizeof line, f)) {
         char *cmd = strtok(line, " \t\r\n"), *a1, *a2, *a3;
         if (!cmd || cmd[0] == '#') continue;

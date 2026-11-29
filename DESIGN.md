@@ -653,3 +653,12 @@ nothing appears on the desktop, typing cannot disturb a run and the window is al
 - Reference pictures are now drawn with `LIBGL_ALWAYS_SOFTWARE=1`; identical on the real and the virtual display (13 px differed from the
   graphics card's drawing, so the references were regenerated once).
 - Open: step 3 (several scenarios at once, one display each) and step 2 (shorter pauses).
+
+## 24. UI scenarios side by side (2026-11-29)
+
+Step 3 of the speed plan: `tools/test_files_ui.py` runs up to 4 scenarios at once, one forked worker per virtual display (`start_many`).
+Times on 8 cores: 1 at a time 190 s, 2: 97 s, 4: 50 s, 6: 36 s, 8: 27 s (all 43 passed), 12: 3 failures (events lost under load).
+Default 4. Found by repeating: `close_unsaved_save_quits` failed in 3 of 8 runs - the program quits on the Return PRESS and the helper's
+release then hit a vanished window (BadWindow aborted the helper); the helper now ignores that error (a crash is still seen in the exit
+status). After the fix: 40/40 for that scenario, 10 full runs and 5 more with four compilers loading the machine (load 23): all 43/43.
+On the real display the suite still runs one at a time. Open: step 2 (shorter pauses).

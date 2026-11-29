@@ -20,8 +20,12 @@ No window is opened. The tests that need files make a temporary folder `umlet_te
 
     python3 tools/test_files_ui.py [scenario ...]
 
-They start the program and send events to its own window only. Linux; about 3 minutes for all. After a script the helper stops the
-program with SIGTERM.
+They start the program and send events to its own window only. Linux. After a script the helper stops the program with SIGTERM.
+
+**Several at once:** with virtual displays, 4 scenarios run side by side, each worker on its own display (its own clipboard and
+windows): all in about 50 s instead of 190 s. `-j N` or `UI_JOBS=N` changes that (default: half the processor cores, at most 4).
+On 8 cores, 8 at a time still passed (27 s) but 12 lost events and failed - more is not safer. Each scenario must therefore not
+depend on others or write outside its own folder.
 
 **Virtual display:** with Xvfb installed (Arch: `sudo pacman -S xorg-server-xvfb`) the program runs on a private, invisible X display
 (`tools/virtual_display.py`, number 99 or higher): you can keep working, and the window is always 1280x800. `UI_DISPLAY=real` shows the
@@ -29,7 +33,7 @@ windows on your desktop instead - then do not type or click while the tests run.
 
 ## Release check (slow and thorough)
 
-    ./build.sh release                       # everything, about 12 minutes; stops at the first failure
+    ./build.sh release                       # everything, about 4 minutes; stops at the first failure
     ./build.sh release --ui-runs 1           # shorter; reports itself as INCOMPLETE (exit code 2)
     ./build.sh release --update-pictures     # accept an intended change of the drawing
 

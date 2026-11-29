@@ -3,14 +3,16 @@
 Drives ./umlet with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c). With Xvfb installed the program runs on a
 private, invisible display (tools/virtual_display.py): nothing appears on the desktop and typing cannot disturb the tests.
 Without Xvfb, or with UI_DISPLAY=real, the windows open on the real display and take the keyboard focus. Run from the project root:
-    python3 tools/test_files_ui.py [scenario ...]
+    python3 tools/test_files_ui.py [-j N] [scenario ...]        N scenarios side by side, one virtual display each (also UI_JOBS)
 """
-import os, re, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, contextlib, io, multiprocessing
+import os, re, shutil, subprocess, sys, tempfile, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UMLET = os.environ.get("UMLET_BIN") or os.path.join(ROOT, "umlet")     # the release check tests its own build
 SCR = os.environ.get("SCRATCH") or tempfile.mkdtemp(prefix="umlet_ui_")
 HELPER = os.path.join(SCR, "xsend_script")
+DEFAULT_JOBS = max(1, min(4, (os.cpu_count() or 2)//2))      # scenarios side by side: 12 on 8 cores lost events, 4 leaves room
 
 def doc(*texts):
     els = "".join('<element><id>UMLClass</id><coordinates><x>%d</x><y>0</y><w>100</w><h>50</h></coordinates>'
@@ -180,22 +182,66 @@ scenarios = {
      lambda tmp, out, t: proof(tmp, (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out)), ('menu.open', 'kind=tab'), ('input.press', 'button=left'), ('menu.close', 'kind=tab'), never=('menu.choose',))),
 }
 
-if __name__ == "__main__":
+# ------------------------------------------------------------------ running them
+def _worker_init(displays):
+    """A parallel worker takes one display for itself."""
+    import virtual_display
+    virtual_display.use(displays.get())
+
+def _run_one(name):
+    """Run one scenario, returning (passed, printed text) so that parallel output does not interleave."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try: ok = scenarios[name]()
+        except Exception:
+            ok = False
+            print("%-26s FAIL  -> the test itself failed\n%s" % (name, traceback.format_exc()))
+    return bool(ok), buf.getvalue()
+
+def main(argv):
+    jobs, names = None, []
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a in ("-j", "--jobs") and args and args[0].isdigit(): jobs = int(args.pop(0))
+        elif a.startswith("-j") and a[2:].isdigit(): jobs = int(a[2:])
+        elif a.startswith("-"): print(__doc__); return 0 if a in ("-h", "--help") else 1
+        else: names.append(a)
+    unknown = [n for n in names if n not in scenarios]
+    if unknown: print("unknown scenario(s): %s" % ", ".join(unknown)); return 1
+    names = names or list(scenarios)
+    if jobs is None: jobs = int(os.environ.get("UI_JOBS") or DEFAULT_JOBS)
+    jobs = max(1, min(jobs, len(names)))
     os.makedirs(SCR, exist_ok=True)
     subprocess.run(["gcc", "-O2", os.path.join(ROOT, "tools", "xsend_script.c"), "-o", HELPER, "-lX11"], check=True)
-    # sub-folder needs to exist for the navigation scenario (files dict can't create folders): handled by run()
-    names = sys.argv[1:] or list(scenarios)
     sys.dont_write_bytecode = True
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import virtual_display
-    shown = virtual_display.start()                 # invisible private X server (Xvfb) if possible
-    print("display: " + ("virtual %s (set UI_DISPLAY=real to watch)" % shown if shown else
-                         "the REAL one - do not type or click while the tests run"), flush=True)
+    displays = virtual_display.start_many(jobs)     # invisible private X servers (Xvfb) if possible, one per worker
+    started = time.time()
     res = []
-    for n in names:
-        d = os.path.join(SCR, n)
-        if n == "dialog_folder_navigation":
-            pass
-        res.append(scenarios[n]())
-    print("passed %d of %d" % (sum(res), len(res)))
-    sys.exit(0 if all(res) else 1)
+    if len(displays) > 1:
+        print("display: virtual %s - %d scenarios at a time (set UI_DISPLAY=real to watch)" % (" ".join(displays), len(displays)), flush=True)
+        ctx = multiprocessing.get_context("fork")   # workers inherit the scenarios; each has its own globals
+        queue = ctx.Queue()
+        for d in displays: queue.put(d)
+        with concurrent.futures.ProcessPoolExecutor(len(displays), mp_context=ctx, initializer=_worker_init, initargs=(queue,)) as pool:
+            for done in concurrent.futures.as_completed([pool.submit(_run_one, n) for n in names]):
+                ok, text = done.result()
+                res.append(ok); print(text, end="", flush=True)
+    else:
+        if displays:
+            virtual_display.use(displays[0])
+            print("display: virtual %s (set UI_DISPLAY=real to watch)" % displays[0], flush=True)
+        else:
+            print("display: the REAL one - one scenario at a time; do not type or click while the tests run", flush=True)
+        for n in names:
+            ok, text = _run_one(n)
+            res.append(ok); print(text, end="", flush=True)
+    virtual_display.stop()
+    print("took %.0f s" % (time.time() - started))
+    print("passed %d of %d" % (sum(res), len(names)))
+    return 0 if len(res) == len(names) and all(res) else 1
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

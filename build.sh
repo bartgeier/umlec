@@ -11,7 +11,7 @@ cUmlet build script
   ./build.sh test           build and run the unit tests                -> tests/run_tests
   ./build.sh test single    the same tests against dist/umlet.c         -> tests/run_tests
   ./build.sh single         regenerate dist/umlet.c and compile it      -> dist/umlet_single
-  ./build.sh release        slow, thorough check before a release (about 12 min) -> build/release/
+  ./build.sh release        slow, thorough check before a release (about 4 min) -> build/release/
   ./build.sh help           show this help (also: no arguments)
 
 Examples
@@ -24,9 +24,10 @@ Examples
   ./build.sh release --ui-runs 1               shorter release check (reports itself as incomplete)
   ./build.sh release --update-pictures         accept an intended change of the drawing
 
-UI tests (they use ./umlet, so build the app first; Linux, about 3 minutes; invisible if Xvfb is installed)
+UI tests (they use ./umlet, so build the app first; Linux; with Xvfb installed invisible, 4 at a time, about 1 minute; else about 3)
   ./build.sh app && python3 tools/test_files_ui.py
   python3 tools/test_files_ui.py tab_menu_copy_name        one scenario
+  python3 tools/test_files_ui.py -j 1                      one after the other (also: UI_JOBS=1)
   UI_DISPLAY=real python3 tools/test_files_ui.py ...       watch it on your desktop (then: hands off)
 
 Fresh copy (third_party/ and amalgam/ are not in git): fetch the sources, then generate amalgam/
