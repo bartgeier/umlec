@@ -20,4 +20,4 @@ No window is opened. The tests that need files make a temporary folder `umlet_te
 
     python3 tools/test_files_ui.py [scenario ...]
 
-They start the program and send events to its own window only. Linux with X11 / Xwayland; several minutes.
+They start the program and send events to its own window only. Linux with X11 / Xwayland; about 3 minutes for all. After a script the helper stops the program with SIGTERM.

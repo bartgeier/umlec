@@ -16,6 +16,7 @@
  *   msg KIND                     click a prompt button: first, second, cancel
  *   menu N                       click File, then menu item N
  *   close                        send WM_DELETE_WINDOW
+ * After the last line the program is stopped with SIGTERM (it saves --exit-save and exits); stderr says whether it had exited by itself.
  * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in umlet.c. */
 #define _GNU_SOURCE
 #include <X11/Xlib.h>
@@ -26,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #include <sys/wait.h>
 
 static Display *d; static Window w; static int W, H;
@@ -210,6 +212,17 @@ int main(int argc, char **argv)
         }
         (void)a3;
     }
-    if (pid) waitpid(pid, NULL, 0);
+    if (pid) {                                          /* the script is done: end the program and say how it ended */
+        int st = 0, i; pid_t got;
+        usleep(250000);                                 /* let it handle the last events */
+        got = waitpid(pid, &st, WNOHANG);
+        if (got == 0) {                                 /* still running (the normal case): ask it to save and exit */
+            kill(pid, SIGTERM);
+            for (i = 0; i < 500 && (got = waitpid(pid, &st, WNOHANG)) == 0; i++) usleep(20000);
+            if (got == 0) { kill(pid, SIGKILL); waitpid(pid, &st, 0); fprintf(stderr, "helper: app did not stop, killed\n"); return 4; }
+            fprintf(stderr, "helper: app stopped by helper\n");
+        } else fprintf(stderr, "helper: app exited by itself\n");
+        if (WIFSIGNALED(st) || (WIFEXITED(st) && WEXITSTATUS(st) != 0)) { fprintf(stderr, "helper: app crashed (status %d)\n", st); return 5; }
+    }
     return 0;
 }

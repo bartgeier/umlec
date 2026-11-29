@@ -20,7 +20,7 @@ Examples
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler
 
-UI tests (they use ./umlet, so build the app first; Linux/X11, several minutes)
+UI tests (they use ./umlet, so build the app first; Linux/X11, about 3 minutes)
   ./build.sh app && python3 tools/test_files_ui.py
   python3 tools/test_files_ui.py tab_menu_copy_name        one scenario
 

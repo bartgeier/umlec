@@ -21,6 +21,7 @@
 #include "font_data.h"                  /* "cUmlet Sans": Liberation Sans subset, SIL OFL 1.1 (see assets/) */
 
 #include <ctype.h>
+#include <signal.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -2334,6 +2335,10 @@ static void draw_panel(int W, int H)
 
 static int win_w = 1280, win_h = 800;      /* window size, updated every frame (needed to fit a new document) */
 static bool quit_now = false;              /* set when the program should exit */
+/* Test runs only (--frames / --exit-save): SIGTERM ends the program the same way the frame limit does - without asking, writing
+ * --exit-save - so a test script can stop it as soon as its last step is done. In normal use SIGTERM keeps its default. */
+static volatile sig_atomic_t stop_requested = 0;
+static void on_stop_signal(int sig) { (void)sig; stop_requested = 1; }
 
 enum { AFTER_NONE, AFTER_NEW, AFTER_OPEN_DIALOG, AFTER_OPEN_PATH, AFTER_QUIT, AFTER_CLOSE_TAB };      /* what to do once it is safe */
 enum { MSG_NONE, MSG_UNSAVED, MSG_OVERWRITE, MSG_ERROR };
@@ -3566,6 +3571,7 @@ int main(int argc, char **argv)
     }
     if (hook_menu) file_menu_open = true;
     idle_ok = !(bench || max_frames || shot);          /* scripted runs count frames: keep them free-running */
+    if (max_frames || exit_save) signal(SIGTERM, on_stop_signal);
     last_activity = GetTime();
 
     for (;;) {
@@ -3590,7 +3596,7 @@ int main(int argc, char **argv)
             ui_now = GetTime();
         }
         if (close_req) request_action(AFTER_QUIT, NULL); /* asks about unsaved changes first */
-        if (quit_now) break;
+        if (quit_now || stop_requested) break;
         if (run_seconds > 0 && GetTime() >= run_seconds) break;
     {
         Vector2 m = GetMousePosition(), wm;

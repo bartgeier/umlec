@@ -33,7 +33,10 @@ def run(name, files, app_args, script, check, timeout=60):
     env = dict(os.environ, UMLET=UMLET)
     r = subprocess.run([HELPER, sc], capture_output=True, text=True, timeout=timeout, env=env, cwd=ROOT)
     took = time.time() - t
-    ok, why = check(tmp, out, took)
+    global ENDED
+    ENDED = "self" if "app exited by itself" in r.stderr else "helper" if "app stopped by helper" in r.stderr else "?"
+    if r.returncode != 0: ok, why = False, "helper exit code %d" % r.returncode          # crash, hang, window not found
+    else: ok, why = check(tmp, out, took)
     print("%-26s %s%s" % (name, "ok" if ok else "FAIL", "" if ok else "  -> " + why + (("  [helper: " + r.stderr.strip() + "]") if r.stderr.strip() else "")))
     return ok
 
@@ -42,8 +45,9 @@ def view_check(out, pred, msg):
     except Exception: return False, 'no view file'
     return pred(x, y, z), msg % ((x, y, z),)
 
-FR = "--frames 520 --exit-save OUT"
-FRL = "--frames 2400 --exit-save OUT"       # for long scripts: the program must still be running when the last step arrives
+ENDED = "?"         # how the last program run ended: "self" (it quit on its own) or "helper" (stopped after the script's last step)
+# --frames is only a safety net against a hanging run (3600 frames are about a minute): the helper stops the program when the script is done
+FR = "--frames 3600 --exit-save OUT"
 SAMPLE4 = 4          # the built-in sample diagram has 4 elements
 scenarios = {
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
@@ -74,8 +78,8 @@ scenarios = {
  "tab_plus_button": lambda: run("tab_plus_button", {"one.uxf": doc("One")}, "TMP/one.uxf " + FR,
      ["click 117 58", "wait 700"],                                                          # the + after the only tab: a new empty one
      lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
- "quit_asks_for_each_modified_tab": lambda: run("quit_asks_for_each_modified_tab", {}, "--frames 3000 --modify", ["key n ctrl", "wait 500", "close", "wait 700", "msg second", "wait 900"],
-     lambda tmp, out, t: (t < 25, "ran %.1f s (the unmodified new tab must not block quitting)" % t)),
+ "quit_asks_for_each_modified_tab": lambda: run("quit_asks_for_each_modified_tab", {}, "--frames 3600 --modify", ["key n ctrl", "wait 500", "close", "wait 700", "msg second", "wait 900"],
+     lambda tmp, out, t: (ENDED == "self", "ended: %s (the unmodified new tab must not block quitting)" % ENDED)),
  "overwrite_cancel_then_replace": lambda: run("overwrite_cancel_then_replace", {"exists.uxf": doc("old")}, FR,
      ["key s ctrl", "wait 600", "dlg name", "type exists", "key Return", "wait 600", "msg cancel two", "wait 500",
       "key Return", "wait 600", "msg first two", "wait 900"],
@@ -83,12 +87,12 @@ scenarios = {
  "overwrite_cancel_keeps_file": lambda: run("overwrite_cancel_keeps_file", {"exists.uxf": doc("old")}, FR,
      ["key s ctrl", "wait 600", "dlg name", "type exists", "key Return", "wait 600", "msg cancel two", "wait 600"],
      lambda tmp, out, t: (texts(os.path.join(tmp, "exists.uxf")) == ["old"], "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf")))),
- "close_unsaved_save_quits": lambda: run("close_unsaved_save_quits", {}, "--frames 3000 --modify", ["close", "wait 700", "msg first", "wait 700", "key Return", "wait 900"],
-     lambda tmp, out, t: (len(texts(os.path.join(tmp, "diagram.uxf")) or []) == SAMPLE4 and t < 25, "diagram.uxf=%s, ran %.1f s" % (texts(os.path.join(tmp, "diagram.uxf")), t))),
- "close_unsaved_discard_quits": lambda: run("close_unsaved_discard_quits", {}, "--frames 3000 --modify", ["close", "wait 700", "msg second", "wait 700"],
-     lambda tmp, out, t: (t < 25 and not os.path.exists(os.path.join(tmp, "diagram.uxf")), "ran %.1f s, diagram.uxf exists=%s" % (t, os.path.exists(os.path.join(tmp, "diagram.uxf"))))),
- "close_unsaved_cancel_stays": lambda: run("close_unsaved_cancel_stays", {}, "--frames 450 --modify --exit-save OUT", ["close", "wait 700", "msg cancel", "wait 500"],
-     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4 and t > 6, "ran %.1f s (should keep running to its frame limit), out=%s" % (t, texts(out)))),
+ "close_unsaved_save_quits": lambda: run("close_unsaved_save_quits", {}, "--frames 3600 --modify", ["close", "wait 700", "msg first", "wait 700", "key Return", "wait 900"],
+     lambda tmp, out, t: (len(texts(os.path.join(tmp, "diagram.uxf")) or []) == SAMPLE4 and ENDED == "self", "diagram.uxf=%s, ended: %s" % (texts(os.path.join(tmp, "diagram.uxf")), ENDED))),
+ "close_unsaved_discard_quits": lambda: run("close_unsaved_discard_quits", {}, "--frames 3600 --modify", ["close", "wait 700", "msg second", "wait 700"],
+     lambda tmp, out, t: (ENDED == "self" and not os.path.exists(os.path.join(tmp, "diagram.uxf")), "ended: %s, diagram.uxf exists=%s" % (ENDED, os.path.exists(os.path.join(tmp, "diagram.uxf"))))),
+ "close_unsaved_cancel_stays": lambda: run("close_unsaved_cancel_stays", {}, "--frames 3600 --modify --exit-save OUT", ["close", "wait 700", "msg cancel", "wait 500"],
+     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4 and ENDED == "helper", "ended: %s (should still be running after Cancel), out=%s" % (ENDED, texts(out)))),
  "menu_new": lambda: run("menu_new", {}, FR, ["menu 0", "wait 800"],
      lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
  "dialog_folder_navigation": lambda: run("dialog_folder_navigation", {"top.uxf": doc("Top"), "sub/inner.uxf": doc("Inner")}, FR,
@@ -128,7 +132,7 @@ scenarios = {
                           "the sheet should have moved by 100,100 and the Shape stayed at 60,80; view file: %s" % open(out + ".view").read())),
  "drag_without_space_moves_graphic": lambda: run("drag_without_space_moves_graphic", {}, FR, ["drag 140 174 240 274", "wait 500"],
      lambda tmp, out, t: ("<x>160</x>" in open(out).read() and "<y>180</y>" in open(out).read(), "Shape should have moved by 100,100")),
- "editor_shift_arrows_replace": lambda: run("editor_shift_arrows_replace", {}, FRL,
+ "editor_shift_arrows_replace": lambda: run("editor_shift_arrows_replace", {}, FR,
      ["click 140 174", "wait 500", "click W-200 ed1", "wait 500", "key Home", "wait 200", "key Right shift", "key Right shift", "key Right shift", "type x", "wait 500"],
      lambda tmp, out, t: (any(x.startswith("xpe\n--") for x in texts(out)), "exit-save texts %s" % texts(out))),                  # "Sha" selected and replaced
  "editor_double_click_selects_word": lambda: run("editor_double_click_selects_word", {}, FR,
@@ -140,16 +144,16 @@ scenarios = {
  "editor_drag_selects_prefix": lambda: run("editor_drag_selects_prefix", {}, FR,
      ["click 140 174", "wait 400", "click W-200 ed1", "wait 700", "drag W-306 ed1 W-271 ed1", "wait 300", "type z", "wait 500"],
      lambda tmp, out, t: (any(x.startswith("z") and "hape".endswith(x.split("\n")[0][1:]) and "\n--\n-name" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
- "editor_cut_and_paste_text": lambda: run("editor_cut_and_paste_text", {}, FRL,
+ "editor_cut_and_paste_text": lambda: run("editor_cut_and_paste_text", {}, FR,
      ["click 140 174", "wait 400", "click W-300 ed1", "wait 700", "dblclick W-300 ed1", "wait 300", "key x ctrl", "wait 300", "type q", "key v ctrl", "wait 600"],
      lambda tmp, out, t: (any(x.startswith("qShape\n--\n-name") for x in texts(out)), "exit-save texts %s" % texts(out))),
- "tab_menu_copy_name": lambda: run("tab_menu_copy_name", {"one.uxf": doc("One")}, "TMP/one.uxf " + FRL,
+ "tab_menu_copy_name": lambda: run("tab_menu_copy_name", {"one.uxf": doc("One")}, "TMP/one.uxf " + FR,
      ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 ed1", "wait 500", "key v ctrl", "wait 800"],        # Copy name, then paste into the element text
      lambda tmp, out, t: (any("one.uxf" in x and "/" not in x for x in texts(out)), "exit-save texts %s" % texts(out))),
- "tab_menu_copy_path": lambda: run("tab_menu_copy_path", {"one.uxf": doc("One")}, "TMP/one.uxf " + FRL,
+ "tab_menu_copy_path": lambda: run("tab_menu_copy_path", {"one.uxf": doc("One")}, "TMP/one.uxf " + FR,
      ["rclick 60 58", "wait 500", "click 155 137", "wait 500", "key a ctrl", "wait 300", "click W-300 ed1", "wait 500", "key v ctrl", "wait 800"],
      lambda tmp, out, t: (any(x.count("/") >= 2 and "/one.uxf" in x and "tab_menu_copy_path" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
- "tab_menu_unsaved_has_nothing_to_copy": lambda: run("tab_menu_unsaved_has_nothing_to_copy", {}, FRL,
+ "tab_menu_unsaved_has_nothing_to_copy": lambda: run("tab_menu_unsaved_has_nothing_to_copy", {}, FR,
      ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 ed1", "wait 500", "key v ctrl", "wait 800"],
      lambda tmp, out, t: (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
 }

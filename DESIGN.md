@@ -619,3 +619,11 @@ tests (see `tests/README.md`). Earlier sections of this document that say "selft
 
 `./build.sh` without arguments only prints the help (the user's convention for scripts); building the app is `./build.sh app`, an unknown word
 prints the help and fails. `dist/build.sh` (one job) still builds when started without arguments.
+
+## 20. Faster UI tests (2026-11-29)
+
+The UI suite took 522 s: every scenario ran until a frame limit although its script was long done. Now the helper stops the program with
+SIGTERM after the last step (the app treats it like the frame limit: save `--exit-save`, exit; handler installed only with `--frames` /
+`--exit-save`), `--frames 3600` is only a safety net, and the helper reports whether the app had already exited by itself or crashed (a crash now
+fails the scenario). Quit scenarios check "exited by itself" instead of a duration (verified: they fail if the app no longer quits).
+Result: 191-192 s, three full runs with 43/43. Remaining overhead: start-up, fixed pauses (96 s of scripted waits in total).
