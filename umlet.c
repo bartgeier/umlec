@@ -9,7 +9,15 @@
  */
 #include "amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
+#if defined(__GNUC__)                  /* raygui is third-party code: keep its unused-parameter / unused-function warnings out of our -Wall -Wextra build */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
 #include "amalgam/raygui.h"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 #include "font_data.h"                  /* "cUmlet Sans": Liberation Sans subset, SIL OFL 1.1 (see assets/) */
 
 #include <ctype.h>
