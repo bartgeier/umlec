@@ -7,7 +7,9 @@
 Stops at the first failure and prints the end of its log. Everything is built into build/release/, so ./umlet and dist/ are not touched.
 Needs gcc, clang, python3 and an X11 / Xwayland display. Linux only so far.
 """
-import filecmp, glob, os, shutil, subprocess, sys, time
+import filecmp, os, shutil, subprocess, sys, time
+
+sys.dont_write_bytecode = True
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "release")
