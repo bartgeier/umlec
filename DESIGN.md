@@ -632,8 +632,8 @@ Result: 191-192 s, three full runs with 43/43. Remaining overhead: start-up, fix
 
 `./build.sh release` (`tools/release_check.py`, steps in tests/README.md): the thorough counterpart of the fast `./build.sh test`. Verified to
 fail on a stale dist/umlet.c, on a compiler warning and on a 0.5-unit change of the text line spacing (it also found a stale amalgam on its first
-run). Reference pictures in tests/pictures/ are our own exports (`tools/png_same.c`, tolerance 2 per channel). Known gap seen in the reference
-picture: `type=history_shallow` / `history_deep` draw an empty circle (UMLet shows H / H*).
+run). Reference pictures in tests/pictures/ are our own exports (`tools/png_same.c`, tolerance 2 per channel). (The empty history circles first seen in the reference
+picture are fixed: section 26.)
 
 ## 22. Tracing (2026-11-29)
 
@@ -673,3 +673,8 @@ Follow-up (same day, confirmed by the user for UMLet): an arrow that is NOT sele
 dragging its line makes a joint, the middle square (shown only once selected, but grabbable at once) moves the whole arrow, and an end point
 moves only that end. Before, any drag on an unselected arrow moved all of it. A handle of the already selected element keeps precedence;
 an arrow that is part of a multi-selection still moves the selection.
+
+## 26. History states (2026-11-29)
+
+`type=history_shallow` / `history_deep` draw a bold H / H* in the circle (UMLet `SpecialStateTypeFacet`); both are in the State Machine
+palette ("History", "Deep history", 20x20). Unit test for the palette and types; the picture is part of `tests/pictures/features`.

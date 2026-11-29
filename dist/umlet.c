@@ -12484,7 +12484,7 @@ static const int font_ui_bolditalic_ttf_len = 24552;
 
 typedef enum { K_BOX, K_NOTE, K_REL } Kind;
 typedef enum { SH_RECT, SH_ELLIPSE, SH_ROUND, SH_NONE, SH_ACTOR, SH_SPECIAL } Shape;
-typedef enum { ST_NONE, ST_INITIAL, ST_FINAL, ST_DECISION, ST_TERMINATION, ST_FLOWFINAL, ST_HISTORY } SpecialType;
+typedef enum { ST_NONE, ST_INITIAL, ST_FINAL, ST_DECISION, ST_TERMINATION, ST_FLOWFINAL, ST_HISTORY, ST_HISTORY_DEEP } SpecialType;
 typedef struct { float x, y; } Pt;
 typedef struct { int off, len; unsigned char divider, underline, bold, italic; } Ln;
 
@@ -12807,6 +12807,7 @@ static void parse_style(Elem *e)
                 else if (!strncmp(v, "decision", 8)) e->stype = ST_DECISION;
                 else if (!strncmp(v, "termination", 11)) e->stype = ST_TERMINATION;
                 else if (!strncmp(v, "flow_final", 10)) e->stype = ST_FLOWFINAL;
+                else if (!strncmp(v, "history_deep", 12)) e->stype = ST_HISTORY_DEEP;
                 else if (!strncmp(v, "history", 7)) e->stype = ST_HISTORY;
             }
             else if (kl == 6 && !strncmp(p, "halign", 6)) { e->halign = !strncmp(v, "center", 6) ? 1 : (!strncmp(v, "right", 5) ? 2 : 0); e->halign_set = true; }
@@ -13429,6 +13430,13 @@ static void draw_special(const Elem *e, Rectangle r)
         circle_outline(cx, cy, rad, e->fg);
         hline((Vector2){ cx - d, cy - d }, (Vector2){ cx + d, cy + d }, e->fg);
         hline((Vector2){ cx + d, cy - d }, (Vector2){ cx - d, cy + d }, e->fg);
+        break; }
+    case ST_HISTORY: case ST_HISTORY_DEEP: {                          /* UMLet: a bold H (shallow) or H* (deep) in the circle */
+        const char *t = e->stype == ST_HISTORY ? "H" : "H*";
+        float size = FONT_W*cam.zoom;
+        circle_outline(cx, cy, rad, e->fg);
+        if (cam.zoom >= LOD_TEXT)                                     /* centred on the capital: baseline 0.36 below the middle */
+            text_draw_s(t, (Vector2){ cx - text_w_s(t, size, FS_BOLD)/2, cy + 0.36f*size - 0.79f*size }, size, e->fg, FS_BOLD);
         break; }
     default:
         circle_outline(cx, cy, rad, e->fg);
@@ -14647,6 +14655,8 @@ static void palettes_init(void)
     pal_add(p, "Decision", "UMLSpecialState", 40, 40, "type=decision", NULL);
     pal_add(p, "Termination", "UMLSpecialState", 20, 20, "type=termination", NULL);
     pal_add(p, "Flow final", "UMLSpecialState", 20, 20, "type=flow_final", NULL);
+    pal_add(p, "History", "UMLSpecialState", 20, 20, "type=history_shallow", NULL);
+    pal_add(p, "Deep history", "UMLSpecialState", 20, 20, "type=history_deep", NULL);
     pal_add(p, "Transition", "Relation", 120, 20, "lt=->", L);
 
     p = &PAL[npal++]; p->name = "Use Case";

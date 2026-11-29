@@ -121,3 +121,21 @@ APP_TEST(boxes, toolbar_buttons_create_complete_elements)
     EXPECT_STREQ(E[r].text, "lt=<-");
     EXPECT_EQ(E[r].npts, 2);
 }
+
+/* both history states are read, drawn differently, and offered in the state machine palette */
+APP_TEST(palettes, state_machine_offers_both_history_states)
+{
+    int i, h = -1, d = -1, sm = -1;
+    palettes_init();
+    for (i = 0; i < npal; i++) if (!strcmp(PAL[i].name, "State Machine")) sm = i;
+    ASSERT_TRUE(sm >= 0);
+    for (i = 0; i < PAL[sm].n; i++) {
+        if (!strcmp(PAL[sm].it[i].name, "History")) h = i;
+        if (!strcmp(PAL[sm].it[i].name, "Deep history")) d = i;
+    }
+    ASSERT_TRUE(h >= 0 && d >= 0);
+    EXPECT_EQ((int)PAL[sm].it[h].e.stype, (int)ST_HISTORY);
+    EXPECT_EQ((int)PAL[sm].it[d].e.stype, (int)ST_HISTORY_DEEP);
+    EXPECT_STREQ(PAL[sm].it[h].e.text, "type=history_shallow");
+    EXPECT_STREQ(PAL[sm].it[d].e.text, "type=history_deep");
+}
