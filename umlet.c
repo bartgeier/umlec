@@ -2167,7 +2167,7 @@ static void clip_paste_ui(void)
 #define PAL_CELL_H 78.0f
 typedef struct { char name[24]; Elem e; } PItem;
 typedef struct { const char *name; PItem *it; int n; } Palette;
-static Palette PAL[5];
+static Palette PAL[6];
 static int npal = 0;
 static int pal_active = 0;
 static bool pal_dd_edit = false;
@@ -2178,7 +2178,7 @@ static int pal_last_idx = -1;        /* for double-click detection */
 static double pal_last_t = 0;
 static bool pal_moved = false;
 static Vector2 pal_dstart;
-static const char *pal_names = "UML Class;State Machine;Use Case;Generic;Arrows";
+static const char *pal_names = "UML Class;State Machine;Use Case;Generic;Arrows;Generic Colors";
 
 static void pal_add(Palette *p, const char *label, const char *id, float w, float h, const char *text, const char *pts)
 {
@@ -2272,6 +2272,21 @@ static void palettes_init(void)
             bool all = k == (int)(sizeof EXAMPLE/sizeof EXAMPLE[0]) - 1;      /* "all together" needs a longer arrow */
             pal_add(p, EXAMPLE[k][1], "Relation", all ? 220 : 160, 50, EXAMPLE[k][0], all ? "10;25;210;25" : "10;25;150;25");
         }
+    }
+
+    /* UMLet's "Generic Colors": one use case per colour, in its two columns */
+    p = &PAL[npal++]; p->name = "Generic Colors";
+    {
+        static const char *COLOR[] = { "red", "white", "green", "light_gray", "blue", "gray", "yellow", "dark_gray",
+                                       "orange", "black", "magenta", "pink", "cyan", "#3c7a00" };
+        char text[80], label[24];
+        int k;
+        for (k = 0; k < (int)(sizeof COLOR/sizeof COLOR[0]); k++) {
+            snprintf(text, sizeof text, "%s\nbg=%s%s", COLOR[k], COLOR[k], !strcmp(COLOR[k], "black") ? "\nfg=white" : "");
+            snprintf(label, sizeof label, "bg=%s", COLOR[k]);
+            pal_add(p, label, "UMLUseCase", 110, 40, text, NULL);
+        }
+        pal_add(p, "transparency=0", "UMLUseCase", 110, 40, "cyan opaque\nbg=cyan\ntransparency=0\nlayer=1", NULL);
     }
 }
 

@@ -693,3 +693,10 @@ arrow - `m1 m2 r1 r2`, middle text, `\n`, `m1pos m2pos r1pos r2pos cpos`, `cbase
 labels name the keyword; the placed arrow shows its text in the Properties box. Unit test (every head, style and keyword present) and a UI
 scenario. UMLet also has arrow ends we cannot draw yet and therefore do not offer: `|` `||` `o` `x` `()` `(+)` `[text]` box ends,
 ball/socket and crow's-foot forms, and the double lines `=` `:` `::`.
+
+## 29. The "Generic Colors" palette (2026-11-29)
+
+As in UMLet: 14 use cases `bg=<colour>` (red, white, green, light_gray, blue, gray, yellow, dark_gray, orange, black with `fg=white`,
+magenta, pink, cyan, #3c7a00) in UMLet's two columns, plus "cyan opaque" (`transparency=0`, `layer=1`). 110x40 (UMLet stores 88x32 at
+zoom 8). Written from the list of settings, not copied code. Unit test. UMLet's other generic palettes ("Layers", "Text and Alignment")
+are not provided.

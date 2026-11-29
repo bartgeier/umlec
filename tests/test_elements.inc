@@ -6,7 +6,7 @@ APP_TEST(palettes, items_are_valid_and_placing_copies)
     int c;
     palettes_init();
     int pi, ii, inh = -1, dec = -1, ini = -1, act = -1, n;
-    EXPECT_TRUE(npal == 5);
+    EXPECT_TRUE(npal == 6);
     for (pi = 0; pi < npal; pi++) {
         EXPECT_TRUE(PAL[pi].n > 0);
         for (ii = 0; ii < PAL[pi].n; ii++) {
@@ -167,4 +167,24 @@ APP_TEST(palettes, arrows_shows_every_head_and_keyword)
         parse_style(&E[c]);
         EXPECT_STREQ(E[c].text, PAL[ar].it[i].e.text);
     }
+}
+
+/* "Generic Colors" as in UMLet: every colour is understood and fills its element */
+APP_TEST(palettes, generic_colors_fill_their_elements)
+{
+    int i, gc = -1;
+    palettes_init();
+    for (i = 0; i < npal; i++) if (!strcmp(PAL[i].name, "Generic Colors")) gc = i;
+    ASSERT_TRUE(gc >= 0);
+    ASSERT_TRUE(PAL[gc].n == 15);
+    for (i = 0; i < PAL[gc].n; i++) {
+        const Elem *e = &PAL[gc].it[i].e;
+        EXPECT_EQ((int)e->shape, (int)SH_ELLIPSE);
+        EXPECT_TRUE_MSG(e->hasbg && e->bg.a > 0, e->text);
+        EXPECT_EQ((int)e->nln, 1);                                              /* only the colour name is shown */
+    }
+    EXPECT_TRUE(PAL[gc].it[0].e.bg.r == 255 && PAL[gc].it[0].e.bg.g == 0 && PAL[gc].it[0].e.bg.a == 125);        /* red, half transparent */
+    EXPECT_TRUE(PAL[gc].it[9].e.bg.r == 0 && PAL[gc].it[9].e.fg.r == 255);                                      /* black with white text */
+    EXPECT_TRUE(PAL[gc].it[13].e.bg.r == 0x3c && PAL[gc].it[13].e.bg.g == 0x7a && PAL[gc].it[13].e.bg.b == 0);   /* #3c7a00 */
+    EXPECT_TRUE(PAL[gc].it[14].e.bg.a == 255 && PAL[gc].it[14].e.layer == 1);                                   /* opaque, above */
 }
