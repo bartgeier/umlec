@@ -27,7 +27,7 @@ def run(name, files, app_args, script, check, timeout=60):
         open(os.path.join(tmp, fn), "w").write(content)
     out = os.path.join(tmp, "out.uxf")
     sc = os.path.join(tmp, "script.txt")
-    lines = ["cwd " + tmp, "app " + app_args.replace("OUT", out).replace("TMP", tmp), "wait 900"] + script
+    lines = ["cwd " + tmp, "app --trace " + os.path.join(tmp, "trace.log") + " " + app_args.replace("OUT", out).replace("TMP", tmp), "wait 900"] + script
     open(sc, "w").write("\n".join(lines) + "\n")
     t = time.time()
     env = dict(os.environ, UMLET=UMLET)
@@ -38,6 +38,8 @@ def run(name, files, app_args, script, check, timeout=60):
     if r.returncode != 0: ok, why = False, "helper exit code %d" % r.returncode          # crash, hang, window not found
     else: ok, why = check(tmp, out, took)
     print("%-26s %s%s" % (name, "ok" if ok else "FAIL", "" if ok else "  -> " + why + (("  [helper: " + r.stderr.strip() + "]") if r.stderr.strip() else "")))
+    if not ok:                                              # what the program did, to explain the failure
+        for line in trace(tmp)[-14:]: print("      trace " + line)
     return ok
 
 def view_check(out, pred, msg):
@@ -48,6 +50,25 @@ def view_check(out, pred, msg):
 ENDED = "?"         # how the last program run ended: "self" (it quit on its own) or "helper" (stopped after the script's last step)
 # --frames is only a safety net against a hanging run (3600 frames are about a minute): the helper stops the program when the script is done
 FR = "--frames 3600 --exit-save OUT"
+
+def trace(tmp):
+    """The program's trace of this scenario (--trace): one 'seconds event key=value ...' line per decision it took."""
+    try: return open(os.path.join(tmp, "trace.log"), encoding="utf-8", errors="replace").read().splitlines()
+    except OSError: return []
+
+def happened(tmp, event, *parts):
+    """How many trace lines have this event name and contain all of `parts`."""
+    return sum(1 for l in trace(tmp) if len(l.split()) > 1 and l.split()[1] == event and all(p in l for p in parts))
+
+def proof(tmp, result, *musts, never=()):
+    """A scenario in which NOTHING should change passes only if the actions really arrived: every (event, text...) in `musts` is
+    in the trace, no event in `never` is, and `result` (the check of what was left behind) holds too."""
+    missing = [" ".join(m) for m in musts if not happened(tmp, *m)]
+    forbidden = [e for e in never if happened(tmp, e)]
+    ok, why = result
+    if missing: return False, "never happened: %s" % ", ".join(missing)
+    if forbidden: return False, "must not happen: %s" % ", ".join(forbidden)
+    return ok, why
 SAMPLE4 = 4          # the built-in sample diagram has 4 elements
 scenarios = {
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
@@ -65,7 +86,7 @@ scenarios = {
  "close_tab_modified_discard": lambda: run("close_tab_modified_discard", {}, FR + " --modify", ["key w ctrl", "wait 600", "msg second", "wait 700"],
      lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
  "close_tab_modified_cancel": lambda: run("close_tab_modified_cancel", {}, FR + " --modify", ["key w ctrl", "wait 600", "msg cancel", "wait 600"],
-     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4, "exit-save has %s" % texts(out))),
+     lambda tmp, out, t: proof(tmp, (len(texts(out) or []) == SAMPLE4, "exit-save has %s" % texts(out)), ('prompt.open', 'kind=unsaved'), ('prompt.choose', 'button=cancel'), never=('tab.close',))),
  "open_in_new_tab": lambda: run("open_in_new_tab", {"one.uxf": doc("One"), "two.uxf": doc("Two", "Two2")}, "TMP/one.uxf " + FR + " --modify",
      ["key o ctrl", "wait 600", "dbl row 2", "wait 900"],                                   # no question: the modified diagram keeps its tab
      lambda tmp, out, t: (texts(out) == ["Two", "Two2"] and texts(os.path.join(tmp, "one.uxf")) == ["One"], "out=%s one=%s" % (texts(out), texts(os.path.join(tmp, "one.uxf"))))),
@@ -86,13 +107,13 @@ scenarios = {
      lambda tmp, out, t: (len(texts(os.path.join(tmp, "exists.uxf")) or []) == SAMPLE4, "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf")))),
  "overwrite_cancel_keeps_file": lambda: run("overwrite_cancel_keeps_file", {"exists.uxf": doc("old")}, FR,
      ["key s ctrl", "wait 600", "dlg name", "type exists", "key Return", "wait 600", "msg cancel two", "wait 600"],
-     lambda tmp, out, t: (texts(os.path.join(tmp, "exists.uxf")) == ["old"], "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf")))),
+     lambda tmp, out, t: proof(tmp, (texts(os.path.join(tmp, "exists.uxf")) == ["old"], "exists.uxf has %s" % texts(os.path.join(tmp, "exists.uxf"))), ('prompt.open', 'kind=overwrite'), ('prompt.choose', 'kind=overwrite', 'button=cancel'), never=('file.save',))),
  "close_unsaved_save_quits": lambda: run("close_unsaved_save_quits", {}, "--frames 3600 --modify", ["close", "wait 700", "msg first", "wait 700", "key Return", "wait 900"],
      lambda tmp, out, t: (len(texts(os.path.join(tmp, "diagram.uxf")) or []) == SAMPLE4 and ENDED == "self", "diagram.uxf=%s, ended: %s" % (texts(os.path.join(tmp, "diagram.uxf")), ENDED))),
  "close_unsaved_discard_quits": lambda: run("close_unsaved_discard_quits", {}, "--frames 3600 --modify", ["close", "wait 700", "msg second", "wait 700"],
      lambda tmp, out, t: (ENDED == "self" and not os.path.exists(os.path.join(tmp, "diagram.uxf")), "ended: %s, diagram.uxf exists=%s" % (ENDED, os.path.exists(os.path.join(tmp, "diagram.uxf"))))),
  "close_unsaved_cancel_stays": lambda: run("close_unsaved_cancel_stays", {}, "--frames 3600 --modify --exit-save OUT", ["close", "wait 700", "msg cancel", "wait 500"],
-     lambda tmp, out, t: (len(texts(out) or []) == SAMPLE4 and ENDED == "helper", "ended: %s (should still be running after Cancel), out=%s" % (ENDED, texts(out)))),
+     lambda tmp, out, t: proof(tmp, (len(texts(out) or []) == SAMPLE4 and ENDED == "helper", "ended: %s (should still be running after Cancel), out=%s" % (ENDED, texts(out))), ('prompt.open', 'kind=unsaved'), ('prompt.choose', 'button=cancel'))),
  "menu_new": lambda: run("menu_new", {}, FR, ["menu 0", "wait 800"],
      lambda tmp, out, t: (texts(out) == [], "exit-save has %s" % texts(out))),
  "dialog_folder_navigation": lambda: run("dialog_folder_navigation", {"top.uxf": doc("Top"), "sub/inner.uxf": doc("Inner")}, FR,
@@ -113,25 +134,25 @@ scenarios = {
  "drag_empty_sheet_pans": lambda: run("drag_empty_sheet_pans", {}, FR, ["drag 400 400 300 300", "wait 500"],
      lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48 and z == 1, "view after dragging the empty sheet 100 px up-left: %s")),
  "ctrl_drag_empty_sheet_does_not_pan": lambda: run("ctrl_drag_empty_sheet_does_not_pan", {}, FR, ["drag 400 400 300 300 ctrl", "wait 500"],
-     lambda tmp, out, t: view_check(out, lambda x, y, z: x == 0 and y == -72, "view after Ctrl+drag (a selection rectangle): %s")),
+     lambda tmp, out, t: proof(tmp, view_check(out, lambda x, y, z: x == 0 and y == -72, "view after Ctrl+drag (a selection rectangle): %s"), ('drag.start', 'kind=rubber'), never=('view',))),
  "rightclick_layer_plus": lambda: run("rightclick_layer_plus", {}, FR, ["rclick 140 174", "wait 500", "click 235 223", "wait 600"],     # Shape; menu row "Layer +1"
      lambda tmp, out, t: (sum("layer=1" in x for x in texts(out)) == 1 and sum("layer=" in x for x in texts(out)) == 1 and any(x.startswith("Shape") and "layer=1" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
  "rightclick_layer_minus_twice": lambda: run("rightclick_layer_minus_twice", {}, FR, ["rclick 140 174", "wait 400", "click 235 253", "wait 400", "rclick 140 174", "wait 400", "click 235 253", "wait 600"],
      lambda tmp, out, t: (any(x.startswith("Shape") and "layer=-2" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
  "rightclick_escape_changes_nothing": lambda: run("rightclick_escape_changes_nothing", {}, FR, ["rclick 140 174", "wait 500", "key Escape", "wait 500"],
-     lambda tmp, out, t: (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+     lambda tmp, out, t: proof(tmp, (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out)), ('menu.open', 'kind=layer'), ('menu.close', 'kind=layer'), never=('layer.change', 'menu.choose'))),
  "rightclick_empty_sheet_no_menu": lambda: run("rightclick_empty_sheet_no_menu", {}, FR, ["rclick 400 400", "wait 400", "click 495 449", "wait 500"],     # where a menu row would be
-     lambda tmp, out, t: (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+     lambda tmp, out, t: proof(tmp, (not any("layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out)), ('input.press', 'button=right'), ('input.press', 'button=left'), never=('menu.open', 'layer.change'))),
  "rightdrag_pans_no_menu": lambda: run("rightdrag_pans_no_menu", {}, FR, ["rdrag 400 400 300 300", "wait 500"],
-     lambda tmp, out, t: view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48, "view after right-drag: %s")),
+     lambda tmp, out, t: proof(tmp, view_check(out, lambda x, y, z: 80 < x < 120 and 8 < y < 48, "view after right-drag: %s"), ('input.press', 'button=right'), ('drag.start', 'kind=pan'), never=('menu.open',))),
  "rightclick_other_element_moves_menu": lambda: run("rightclick_other_element_moves_menu", {}, FR,
      ["rclick 140 174", "wait 400", "rclick 140 362", "wait 500", "click 235 411", "wait 600"],           # Shape's menu is open; one right click on Circle; its "Layer +1" row
      lambda tmp, out, t: (any(x.startswith("Circle") and "layer=1" in x for x in texts(out)) and not any(x.startswith("Shape") and "layer=" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
  "space_drag_pans_over_graphic": lambda: run("space_drag_pans_over_graphic", {}, FR, ["drag 140 174 240 274 space", "wait 500"],           # starts ON the Shape class
-     lambda tmp, out, t: (view_check(out, lambda x, y, z: abs(x + 100) < 2 and abs(y + 172) < 2, "view %s")[0] and "<x>60</x>" in open(out).read() and "<y>80</y>" in open(out).read(),
-                          "the sheet should have moved by 100,100 and the Shape stayed at 60,80; view file: %s" % open(out + ".view").read())),
+     lambda tmp, out, t: proof(tmp, (view_check(out, lambda x, y, z: abs(x + 100) < 2 and abs(y + 172) < 2, "view %s")[0] and "<x>60</x>" in open(out).read() and "<y>80</y>" in open(out).read(),
+                          "the sheet should have moved by 100,100 and the Shape stayed at 60,80; view file: %s" % open(out + ".view").read()), ('drag.start', 'kind=pan'))),
  "drag_without_space_moves_graphic": lambda: run("drag_without_space_moves_graphic", {}, FR, ["drag 140 174 240 274", "wait 500"],
-     lambda tmp, out, t: ("<x>160</x>" in open(out).read() and "<y>180</y>" in open(out).read(), "Shape should have moved by 100,100")),
+     lambda tmp, out, t: proof(tmp, ("<x>160</x>" in open(out).read() and "<y>180</y>" in open(out).read(), "Shape should have moved by 100,100"), ('drag.start', 'kind=move'))),
  "editor_shift_arrows_replace": lambda: run("editor_shift_arrows_replace", {}, FR,
      ["click 140 174", "wait 500", "click W-200 ed1", "wait 500", "key Home", "wait 200", "key Right shift", "key Right shift", "key Right shift", "type x", "wait 500"],
      lambda tmp, out, t: (any(x.startswith("xpe\n--") for x in texts(out)), "exit-save texts %s" % texts(out))),                  # "Sha" selected and replaced
@@ -155,7 +176,7 @@ scenarios = {
      lambda tmp, out, t: (any(x.count("/") >= 2 and "/one.uxf" in x and "tab_menu_copy_path" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
  "tab_menu_unsaved_has_nothing_to_copy": lambda: run("tab_menu_unsaved_has_nothing_to_copy", {}, FR,
      ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 ed1", "wait 500", "key v ctrl", "wait 800"],
-     lambda tmp, out, t: (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out))),
+     lambda tmp, out, t: proof(tmp, (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out)), ('menu.open', 'kind=tab'), ('input.press', 'button=left'), ('menu.close', 'kind=tab'), never=('menu.choose',))),
 }
 
 if __name__ == "__main__":

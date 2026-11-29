@@ -17,6 +17,7 @@ cUmlet build script
 Examples
   ./build.sh app && ./umlet                    build and start the program
   ./build.sh app && ./umlet diagrams.uxf       ... and open a diagram
+  ./umlet --trace trace.log diagrams.uxf       record what the program does ("--trace -" prints it)
   ./build.sh test --list-tests                 names of all unit tests
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler

@@ -5,7 +5,7 @@
  * additional_attributes).  Written from the file format and observable
  * behaviour only; no UMLet source code is used.
  *
- * Usage: umlet [file.uxf] [--frames N] [--shot out.png] [--bench]
+ * Usage: umlet [file.uxf ...] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
  */
 #include "amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
@@ -117,10 +117,44 @@ static char *xstrndup(const char *s, size_t n)
 }
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static float snap(float v) { return roundf(v/GRID)*GRID; }
+/* ---- tracing (--trace FILE, "-" = stderr): one line for every decision the program takes ----
+ *      <seconds> <event> key=value ...      Off unless asked for; then TRACE() costs one test of a pointer.
+ * For bug reports and for the UI tests. It contains file paths and pieces of diagram text. */
+static FILE *trace_f = NULL;
+#if defined(__GNUC__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static void trace_line(const char *event, const char *fmt, ...)
+{
+    va_list ap;
+    if (!trace_f) return;
+    fprintf(trace_f, "%9.3f %-16s ", ui_now, event);
+    va_start(ap, fmt); vfprintf(trace_f, fmt, ap); va_end(ap);
+    fputc('\n', trace_f);
+    fflush(trace_f);                                    /* the last lines matter most when something goes wrong */
+}
+#define TRACE(...) do { if (trace_f) trace_line(__VA_ARGS__); } while (0)
+/* a string as a quoted one-line value, long ones cut; several may be used in one TRACE() */
+static const char *tq(const char *s)
+{
+    static char buf[4][200]; static int k = 0;
+    char *o = buf[k = (k + 1) % 4]; int n = 0, i;
+    o[n++] = '"';
+    for (i = 0; s && s[i] && n < 150; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '\n' || c == '\r' || c == '\t') { o[n++] = '\\'; o[n++] = c == '\n' ? 'n' : c == '\r' ? 'r' : 't'; }
+        else if (c == '"' || c == '\\') { o[n++] = '\\'; o[n++] = (char)c; }
+        else o[n++] = (char)c;
+    }
+    if (s && s[i]) { while (n > 1 && ((unsigned char)o[n - 1] & 0xC0) == 0x80) n--; if (n > 1 && (unsigned char)o[n - 1] >= 0xC0) n--; o[n++] = '.'; o[n++] = '.'; o[n++] = '.'; }
+    o[n++] = '"'; o[n] = 0;
+    return o;
+}
 static void set_status(const char *msg)
 {
     snprintf(status, sizeof status, "%.*s", (int)sizeof status - 1, msg);
     status_until = ui_now + 4.0;
+    TRACE("status", "msg=%s", tq(msg));
 }
 
 /* true if `t` looks like diagram text produced by Copy (or a .uxf file's contents) */
@@ -1379,6 +1413,7 @@ static void do_export(float scale)
     float used = scale;
     export_path(path, sizeof path, scale);
     if (export_png(path, scale, &pw, &ph, &used)) {
+        TRACE("export.png", "path=%s size=%dx%d scale=%.3f", tq(path), pw, ph, used);
         if (used < scale - 0.001f) snprintf(msg, sizeof msg, "exported %s (%dx%d, scaled to %d%% to fit limits)", GetFileName(path), pw, ph, (int)(used*100 + 0.5f));
         else snprintf(msg, sizeof msg, "exported %s (%dx%d)", GetFileName(path), pw, ph);
     } else snprintf(msg, sizeof msg, "export failed (%s)", nE ? path : "empty diagram");
@@ -1824,14 +1859,15 @@ static void editor_input(Elem *e)
         else if (ed_pos < e->tlen) { int p = ed_next_char(e, ed_pos); text_remove(e, ed_pos, p - ed_pos); changed = true; }
     }
     if (ctrl && IsKeyPressed(key_for('a'))) ed_select(e, 0, e->tlen);                                    /* select all text */
-    if (ctrl && IsKeyPressed(key_for('c'))) { char *t = ed_sel_text(e); if (t) { SetClipboardText(t); free(t); } }
+    if (ctrl && IsKeyPressed(key_for('c'))) { char *t = ed_sel_text(e); if (t) { SetClipboardText(t); TRACE("edit.copy", "text=%s", tq(t)); free(t); } }
     if (ctrl && IsKeyPressed(key_for('x'))) {
         char *t = ed_sel_text(e);
-        if (t) { SetClipboardText(t); free(t); ed_del_sel(e); changed = true; big = true; }
+        if (t) { SetClipboardText(t); TRACE("edit.cut", "text=%s", tq(t)); free(t); ed_del_sel(e); changed = true; big = true; }
     }
     if (ctrl && key_rep(key_for('v'))) {
         const char *clip = GetClipboardText();         /* diagram text is pasted as elements, not typed into the editor */
         if (clip && !clip_has_diagram(clip)) {
+            TRACE("edit.paste", "text=%s", tq(clip));
             if (ed_del_sel(e)) big = true;
             for (; *clip; clip++) if (*clip != '\r') { text_insert(e, ed_pos, clip, 1); ed_pos++; changed = true; }
             ed_anchor = -1; ed_sel_pos = ed_pos; big = true;
@@ -1960,6 +1996,7 @@ static void undo_commit(int kind, double now)
     bool same = snap_build(&ns, prev);
     committed_rev = rev;
     if (same) { snap_free(&ns); return; }         /* nothing changed: no new step */
+    TRACE("undo.commit", "kind=%s elements=%d", kind == UC_TYPE ? "typing" : kind == UC_NUDGE ? "nudge" : "action", nE);
     if ((kind == UC_TYPE || kind == UC_NUDGE) && last_kind == kind && !break_next && hcur > 0 && hcur == nhist - 1 && now - last_t < 1.0) {
         snap_free(&hist[hcur]);                   /* merge a typing burst into one step */
         hist[hcur] = ns;
@@ -2037,14 +2074,15 @@ static void undo_goto(int idx)
     modified = hist[idx].id != saved_id;
     nglue = 0; rb_on = false; ed_focus = false; ed_pos = 0; dirty = true;
 }
-static void do_undo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_undo()) undo_goto(hcur - 1); }
-static void do_redo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_redo()) undo_goto(hcur + 1); }
+static void do_undo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_undo()) { undo_goto(hcur - 1); TRACE("undo.undo", "at=%d states=%d", hcur, nhist); } }
+static void do_redo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_redo()) { undo_goto(hcur + 1); TRACE("undo.redo", "at=%d states=%d", hcur, nhist); } }
 
 static bool save_doc(const char *path, double now)
 {
     if (rev != committed_rev) undo_commit(UC_ACTION, now);
-    if (!save_uxf(path)) return false;
+    if (!save_uxf(path)) { TRACE("file.save_failed", "path=%s", tq(path)); return false; }
     snprintf(cur_path, sizeof cur_path, "%s", path);
+    TRACE("file.save", "path=%s elements=%d", tq(path), nE);
     modified = false;
     saved_id = hcur >= 0 ? hist[hcur].id : 0;
     return true;
@@ -2092,6 +2130,7 @@ static void clip_copy_ui(void)
     int n = clip_store();
     if (!n) return;
     SetClipboardText(clip_buf);
+    TRACE("clipboard.copy", "elements=%d", n);
     snprintf(msg, sizeof msg, "copied %d element%s", n, n == 1 ? "" : "s");
     set_status(msg);
 }
@@ -2104,6 +2143,7 @@ static void clip_paste_ui(void)
     int n;
     if (!src) { set_status("nothing to paste"); return; }
     n = clip_insert(src);
+    TRACE("clipboard.paste", "elements=%d", n);
     if (!n) { set_status("clipboard holds no diagram elements"); return; }
     snprintf(msg, sizeof msg, "pasted %d element%s", n, n == 1 ? "" : "s");
     set_status(msg);
@@ -2494,6 +2534,7 @@ static void dlg_open(int mode, int after, const char *after_path)
 {
     char start[1024], cwd[1024];
     cwd_slashes(cwd, sizeof cwd);
+    TRACE("dialog.open", "mode=%s", mode == DLG_SAVE ? "save" : "open");
     dlg.mode = mode; dlg.after = after;
     snprintf(dlg.after_path, sizeof dlg.after_path, "%s", after_path ? after_path : "");
     dlg.dir[0] = '\0'; dlg.name[0] = '\0'; dlg.err[0] = '\0'; dlg.click_idx = -1;
@@ -2562,6 +2603,7 @@ static int dlg_accept(char *path, size_t cap)
 /* ---- documents ---- */
 static void msg_open(int kind, const char *text, int after, const char *after_path, const char *path)
 {
+    TRACE("prompt.open", "kind=%s", kind == MSG_UNSAVED ? "unsaved" : kind == MSG_OVERWRITE ? "overwrite" : "error");
     mbox.kind = kind; mbox.after = after;
     snprintf(mbox.text, sizeof mbox.text, "%.399s", text);
     snprintf(mbox.after_path, sizeof mbox.after_path, "%.1023s", after_path ? after_path : "");
@@ -2632,6 +2674,7 @@ static void tab_label(int i, char *buf, size_t n)
 static void tab_switch(int i)
 {
     if (i < 0 || i >= ntabs || i == cur_tab) return;
+    TRACE("tab.switch", "from=%d to=%d path=%s", cur_tab, i, tq(tabs[i].path));
     doc_stash(&tabs[cur_tab]);
     cur_tab = i;
     doc_load(&tabs[i]);
@@ -2643,12 +2686,14 @@ static bool tab_add_empty(void)
     doc_stash(&tabs[cur_tab]);
     cur_tab = ntabs++;
     doc_fresh();
+    TRACE("tab.new", "index=%d tabs=%d", cur_tab, ntabs);
     return true;
 }
 /* Close the active tab without asking.  The last tab is never removed: it is replaced by an empty diagram. */
 static void tab_remove_current(void)
 {
     int i;
+    TRACE("tab.close", "index=%d modified=%d path=%s", cur_tab, (int)modified, tq(cur_path));
     doc_free_current();
     if (ntabs == 1) { doc_fresh(); return; }
     for (i = cur_tab; i < ntabs - 1; i++) tabs[i] = tabs[i + 1];
@@ -2667,16 +2712,18 @@ static bool doc_open(const char *path)
     int i, old = cur_tab;
     bool pristine;
     for (i = 0; i < ntabs; i++)
-        if (!strcmp(tab_path(i), path)) { tab_switch(i); set_status("already open"); return true; }
+        if (!strcmp(tab_path(i), path)) { TRACE("file.already_open", "path=%s", tq(path)); tab_switch(i); set_status("already open"); return true; }
     pristine = !cur_path[0] && !modified && !can_undo();                 /* an untouched new diagram makes way for the file */
     if (!tab_add_empty()) return false;
     if (!load_uxf(path)) {
         char t[500];
+        TRACE("file.open_failed", "path=%s", tq(path));
         tab_remove_current(); tab_switch(old);
         snprintf(t, sizeof t, "Could not open\n%.300s\nIt is not a readable UMLet diagram.", path);
         msg_open(MSG_ERROR, t, AFTER_NONE, NULL, NULL);
         return false;
     }
+    TRACE("file.open", "path=%s elements=%d", tq(path), nE);
     undo_reset();
     fit_all(win_w, win_h); autofit = true;
     if (pristine) { tab_switch(old); tab_remove_current(); tab_switch(ntabs - 1); }
@@ -2763,6 +2810,7 @@ static void msg_choose(int button, double now)
     snprintf(ap, sizeof ap, "%s", mbox.after_path);
     snprintf(pth, sizeof pth, "%s", mbox.path);
     mbox.kind = MSG_NONE;
+    TRACE("prompt.choose", "kind=%s button=%s", kind == MSG_UNSAVED ? "unsaved" : kind == MSG_OVERWRITE ? "overwrite" : "error", button == MB_FIRST ? "first" : button == MB_SECOND ? "second" : "cancel");
     if (kind == MSG_UNSAVED) {
         if (button == MB_FIRST) {                                   /* Save */
             if (!cur_path[0]) { dlg_open(DLG_SAVE, after, ap); return; }              /* needs a name: Save As, then continue */
@@ -2957,6 +3005,7 @@ static const struct { const char *name, *key; } FILE_MENU[] = {
 
 static void file_command(int idx, double now)
 {
+    TRACE("menu.choose", "menu=file item=%s", tq(FILE_MENU[idx].name));
     switch (idx) {
     case 0: request_action(AFTER_NEW, NULL); break;
     case 1: request_action(AFTER_OPEN_DIALOG, NULL); break;
@@ -3034,12 +3083,17 @@ static void ctx_try_open(Vector2 screen)
     if (hit < 0) return;
     if (!E[hit].sel) { sel_clear(); E[hit].sel = true; }
     ctx_open = true; ctx_kind = 0; ctx_pos = screen; dirty = true;
+    TRACE("menu.open", "kind=layer element=%s selected=%d", E[hit].id, sel_count());
 }
 /* Raise (+1) or lower (-1) the layer of every selected element. */
 static void layer_shift(int delta)
 {
     int i, n = 0;
-    for (i = 0; i < nE; i++) if (E[i].sel) { parse_style(&E[i]); elem_set_layer(&E[i], E[i].layer + delta); n++; }
+    for (i = 0; i < nE; i++) if (E[i].sel) {
+        parse_style(&E[i]);
+        TRACE("layer.change", "element=%s from=%d to=%d", E[i].id, E[i].layer, E[i].layer + delta);
+        elem_set_layer(&E[i], E[i].layer + delta); n++;
+    }
     if (n) { touch(); dirty = true; title_dirty = true; }
 }
 #define CTX_ROW 30
@@ -3076,6 +3130,7 @@ static void ctx_draw(int W, int H)
         text_draw(ctx_kind == 1 ? (i == 0 ? "Copy name" : "Copy path") : (i == 0 ? "Layer +1" : "Layer -1"), (Vector2){ row.x + 10, row.y + 5 }, 18, usable ? BLACK : (Color){ 160, 160, 160, 255 });
         if (hover && usable && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) pick = i;
     }
+    if (pick >= 0) TRACE("menu.choose", "menu=%s item=%s", ctx_kind == 1 ? "tab" : "layer", ctx_kind == 1 ? (pick == 0 ? "\"Copy name\"" : "\"Copy path\"") : (pick == 0 ? "\"Layer +1\"" : "\"Layer -1\""));
     if (pick >= 0 && ctx_kind == 1) {
         const char *tp = tab_path(ctx_tab);
         ctx_open = false;
@@ -3233,7 +3288,7 @@ static void tabs_input(int W)
     if ((!lp && !mp && !rp) || m.y < TOOL_H || m.y >= TB_H) return;
     tab_layout(W, tb, &plus);
     if (rp) {                                                     /* right click on a tab: its menu (copy name / path) */
-        for (i = 0; i < ntabs; i++) if (CheckCollisionPointRec(m, tb[i].r)) { ctx_open = true; ctx_fresh = true; ctx_kind = 1; ctx_tab = i; ctx_pos = m; dirty = true; return; }
+        for (i = 0; i < ntabs; i++) if (CheckCollisionPointRec(m, tb[i].r)) { ctx_open = true; ctx_fresh = true; ctx_kind = 1; ctx_tab = i; ctx_pos = m; dirty = true; TRACE("menu.open", "kind=tab tab=%d", i); return; }
         return;
     }
     for (i = 0; i < ntabs; i++) {
@@ -3442,6 +3497,39 @@ extern void amalgam_WaitForEvents(double seconds);
 
 enum { DM_NONE, DM_PAN, DM_MOVE, DM_RESIZE, DM_PT, DM_RUBBER };
 
+/* Called once per frame while tracing: reports what CHANGED (selection, dragging, view, menus closing, ...), so those need no
+ * TRACE() at every place that can change them. */
+static void trace_watch(int drag, int W, int H)
+{
+    static const char *DRAG[] = { "none", "pan", "move", "resize", "point", "rubber" };
+    static struct { int w, h, tab, n, sel, drag, ctx, fmenu, dlg, edf, ea, eb, mod; unsigned first; float x, y, z; } was;
+    static bool init = false;
+    int i, n = 0, a = -1, b = -1; unsigned first = 0;
+    const Elem *fe = NULL;
+    for (i = 0; i < nE; i++) if (E[i].sel) { if (!fe) { fe = &E[i]; first = E[i].uid; } n++; }
+    if (ed_focus && n == 1 && !ed_sel(fe, &a, &b)) a = b = -1;
+    if (!init) { memset(&was, 0, sizeof was); was.tab = cur_tab; was.n = nE; was.x = cam.x; was.y = cam.y; was.z = cam.zoom; was.ea = was.eb = -1; init = true; }
+    if (W != was.w || H != was.h) TRACE("window.size", "w=%d h=%d", W, H);
+    if (drag != was.drag) {
+        if (was.drag) TRACE("drag.end", "kind=%s", DRAG[was.drag]);
+        if (drag) TRACE("drag.start", "kind=%s", DRAG[drag]);
+    }
+    if (cur_tab == was.tab && nE != was.n) TRACE("elements", "count=%d was=%d", nE, was.n);
+    if (n != was.sel || first != was.first) {
+        if (fe) TRACE("select", "count=%d first=%s text=%s", n, fe->id, tq(fe->text));
+        else TRACE("select", "count=0");
+    }
+    if ((int)modified != was.mod) TRACE("doc.modified", "value=%d", (int)modified);
+    if ((int)ed_focus != was.edf) TRACE("editor.focus", "value=%d", (int)ed_focus);
+    if (a != was.ea || b != was.eb) { if (a >= 0) TRACE("editor.select", "from=%d to=%d", a, b); else TRACE("editor.select", "none"); }
+    if (was.ctx && !ctx_open) TRACE("menu.close", "kind=%s", was.ctx == 2 ? "tab" : "layer");
+    if (was.fmenu && !file_menu_open) TRACE("menu.close", "kind=file");
+    if (was.dlg && dlg.mode == DLG_NONE) TRACE("dialog.close", "mode=%s", was.dlg == DLG_SAVE ? "save" : "open");
+    if (!drag && (cam.x != was.x || cam.y != was.y || cam.zoom != was.z)) { TRACE("view", "x=%.1f y=%.1f zoom=%.3f", cam.x, cam.y, cam.zoom); was.x = cam.x; was.y = cam.y; was.z = cam.zoom; }
+    was.w = W; was.h = H; was.tab = cur_tab; was.n = nE; was.sel = n; was.first = first; was.drag = drag; was.mod = modified;
+    was.edf = ed_focus; was.ea = a; was.eb = b; was.ctx = ctx_open ? (ctx_kind == 1 ? 2 : 1) : 0; was.fmenu = file_menu_open; was.dlg = dlg.mode;
+}
+
 int main(int argc, char **argv)
 {
     const char *extra_paths[MAX_TABS]; int n_extra = 0;
@@ -3507,6 +3595,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--zoom") && a + 1 < argc) bench_zoom = (float)atof(argv[++a]);
+        else if (!strcmp(argv[a], "--trace") && a + 1 < argc) {
+            const char *tp = argv[++a];
+            trace_f = strcmp(tp, "-") ? fopen(tp, "w") : stderr;
+            if (!trace_f) fprintf(stderr, "cannot write the trace to %s\n", tp);
+            else { int k; TRACE("app.start", "args=%d", argc - 1); for (k = 1; k < argc; k++) TRACE("app.arg", "%s", tq(argv[k])); }
+        }
         else if (!strcmp(argv[a], "--view") && a + 3 < argc) { view_set = true; view_x = (float)atof(argv[a + 1]); view_y = (float)atof(argv[a + 2]); view_z = (float)atof(argv[a + 3]); a += 3; }   /* test: start with this view */
         else if (open_path) { if (n_extra < MAX_TABS) extra_paths[n_extra++] = argv[a]; }      /* more files: one tab each */
         else open_path = argv[a];
@@ -3619,7 +3713,18 @@ int main(int argc, char **argv)
             dirty = true;
         }
 
-        while (GetKeyPressed() != 0) stat_keys++;
+        {   int key;
+            while ((key = GetKeyPressed()) != 0) {
+                stat_keys++;
+                TRACE("input.key", "code=%d name=%s ctrl=%d shift=%d", key, tq(GetKeyName(key)), (int)(IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)), (int)(IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)));
+            }
+        }
+        if (trace_f) {
+            static const char *BTN[] = { "left", "right", "middle" };
+            int mb; Vector2 wv = GetMouseWheelMoveV(), mp = GetMousePosition();
+            for (mb = 0; mb < 3; mb++) if (IsMouseButtonPressed(mb)) TRACE("input.press", "button=%s x=%.0f y=%.0f", BTN[mb], mp.x, mp.y);
+            if (wv.x != 0 || wv.y != 0) TRACE("input.wheel", "x=%.2f y=%.2f", wv.x, wv.y);
+        }
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) stat_clicks++;
         if (modal) ctx_open = false;
         /* a right click outside the open menu closes it AND goes on to act (menu on the graphic under the pointer), not a second click */
@@ -3942,7 +4047,7 @@ int main(int argc, char **argv)
         sb_draw(W, H);
         DrawRectangle(0, 0, W, TOOL_H, (Color){ 235, 235, 235, 255 });
         tabs_draw(W);
-        if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) file_menu_open = !file_menu_open;
+        if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) { file_menu_open = !file_menu_open; if (file_menu_open) TRACE("menu.open", "kind=file"); }
         if (GuiButton((Rectangle){ 70, 7, 66, 30 }, "Class")) { ed_pos = 0; ed_focus = true; new_element(W, H, 0); title_dirty = true; }
         if (GuiButton((Rectangle){ 140, 7, 62, 30 }, "Note")) { ed_pos = 0; ed_focus = true; new_element(W, H, 1); title_dirty = true; }
         if (GuiButton((Rectangle){ 206, 7, 88, 30 }, "Relation")) { ed_pos = 0; ed_focus = true; new_element(W, H, 2); title_dirty = true; }
@@ -3995,6 +4100,7 @@ int main(int argc, char **argv)
 
         frames++; frames_drawn++;
         if (shot && frames == shot_frame) TakeScreenshot(shot);
+        if (trace_f) trace_watch(drag, W, H);
         if (max_frames && frames >= max_frames) break;
     }
     }
@@ -4005,6 +4111,7 @@ int main(int argc, char **argv)
         printf("bench: %d elements, %d frames, %.2f ms/frame (%.0f fps), avg visible %d\n",
                nE, frames, 1000.0*t/frames, frames/t, frames ? bench_vis/frames : 0);
     }
+    TRACE("app.exit", "reason=%s", quit_now ? "quit" : stop_requested ? "signal" : "limit");
     if (exit_save) {                                       /* test hook */
         save_uxf(exit_save);
         {   char vp[1100]; FILE *vf; snprintf(vp, sizeof vp, "%s.view", exit_save);          /* the view at exit: x y zoom */

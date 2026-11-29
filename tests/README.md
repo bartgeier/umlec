@@ -35,3 +35,24 @@ exported pictures equal the references in `tests/pictures/`; the UI suite 3 time
 **Reference pictures:** `tests/pictures/*.uxf` and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
 the drawing matches UMLet. They depend on the graphics driver: on another computer, create them anew (`--update-pictures`) first.
 After an intended drawing change, look at `build/release/*-diff.png` (changed pixels in red) before updating.
+
+## Tracing
+
+    ./umlet --trace trace.log diagrams.uxf        # or --trace -   to print it
+
+One line per decision: `<seconds> <event> key=value ...`. Off unless asked for. It contains file paths and pieces of diagram text.
+
+| Events | |
+|---|---|
+| `app.start app.arg app.exit window.size` | the run (`app.exit reason=quit/signal/limit`) |
+| `input.press input.key input.wheel` | what arrived (keys include typed letters) |
+| `file.open file.open_failed file.already_open file.save file.save_failed export.png` | files |
+| `tab.new tab.switch tab.close`, `dialog.open dialog.close`, `prompt.open prompt.choose` | tabs, dialogs, questions |
+| `menu.open menu.choose menu.close`, `layer.change` | menus |
+| `select elements doc.modified drag.start drag.end view` | the sheet |
+| `editor.focus editor.select edit.copy edit.cut edit.paste`, `clipboard.copy clipboard.paste` | text and clipboard |
+| `undo.commit undo.undo undo.redo`, `status` | history, status line messages |
+
+In the code: `TRACE("event", "key=%s", tq(text))` at a decision; things that can change in many places are reported once per frame by
+`trace_watch()`. The UI tests record a trace for every scenario (`trace.log` in its folder), print the last lines on failure, and use
+`proof()` to make sure a "nothing happens" scenario really received and handled the actions.

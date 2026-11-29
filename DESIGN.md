@@ -634,3 +634,10 @@ Result: 191-192 s, three full runs with 43/43. Remaining overhead: start-up, fix
 fail on a stale dist/umlet.c, on a compiler warning and on a 0.5-unit change of the text line spacing (it also found a stale amalgam on its first
 run). Reference pictures in tests/pictures/ are our own exports (`tools/png_same.c`, tolerance 2 per channel). Known gap seen in the reference
 picture: `type=history_shallow` / `history_deep` draw an empty circle (UMLet shows H / H*).
+
+## 22. Tracing (2026-11-29)
+
+`--trace FILE|-` writes one line per decision (event list in tests/README.md). `TRACE()` at decision points; `trace_watch()` once per frame for
+state changes. UI tests attach a trace to every scenario, show its tail on failure, and `proof()` requires the actions of "nothing happens"
+scenarios to appear (verified: those fail when the menus are broken; the tab-menu case needed `menu.close`, because the old open-and-close-in-
+one-frame bug emits `menu.open` but is never seen open). Motivated by the weak "unsaved tab" test and by the release run disturbed by typing.
