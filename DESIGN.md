@@ -678,3 +678,10 @@ an arrow that is part of a multi-selection still moves the selection.
 
 `type=history_shallow` / `history_deep` draw a bold H / H* in the circle (UMLet `SpecialStateTypeFacet`); both are in the State Machine
 palette ("History", "Deep history", 20x20). Unit test for the palette and types; the picture is part of `tests/pictures/features`.
+
+## 27. Line styles: dashed and dotted (2026-11-29)
+
+Reported: `lt=<..` is a fine dotted line in UMLet; ours was dashed (only the first dot was read). `Elem.dashed` is now the style 0/1/2
+(`-`, `.`, `..`, UMLet `LineType`) for arrows and box borders. Strokes: UMLet's {8,5} and {1,2}; the dashed one is matched to its PNG
+export pixel for pixel (8 on, then 6 off / 7 on); the dotted one follows the source (no UMLet picture to compare). Dash lengths scale with
+the export scale. Ellipses and rounded boxes are still drawn solid; the double styles (`=`, `:`, `::`) are not implemented.

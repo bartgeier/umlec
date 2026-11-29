@@ -12503,7 +12503,8 @@ typedef struct {
     bool parsed;
     Ln *ln; int nln;
     Color fg, bg;
-    bool hasbg, dashed, classHeader;
+    bool hasbg, classHeader;
+    unsigned char dashed;        /* line style, UMLet's lt=: 0 solid, 1 dashed (.), 2 dotted (..) */
     int layer;                   /* UMLet `layer=`: higher layers are drawn on top (default 0, arrows 1) */
     int stype;                   /* SpecialType, from `type=` of UMLSpecialState */
     float lw;
@@ -12733,7 +12734,7 @@ static void parse_lt(Elem *e, const char *s, int n)
     if (n > 0 && s[n - 1] == '\'') n--;
     for (i = 0; i < n; i++) if (s[i] == '-' || s[i] == '.' || s[i] == '=') { if (i0 < 0) i0 = i; i1 = i; }
     if (i0 < 0) return;
-    e->dashed = (s[i0] == '.');
+    e->dashed = s[i0] != '.' ? 0 : (i0 + 1 < n && s[i0 + 1] == '.') ? 2 : 1;           /* -   .   .. */
     for (i = 0; i < i0; i++) { if (s[i] == '<') cl++; else { cl = 0; break; } }
     for (i = i1 + 1; i < n; i++) { if (s[i] == '>') cr++; else { cr = 0; break; } }
     e->ltok = cl > 5 ? 5 : cl;
@@ -12752,7 +12753,7 @@ static void parse_style(Elem *e)
     free(e->ln);
     e->ln = xrealloc(NULL, lines*sizeof(Ln));
     e->nln = 0;
-    e->fg = BLACK; e->bg = WHITE; e->hasbg = false; e->dashed = false; e->lw = 1;
+    e->fg = BLACK; e->bg = WHITE; e->hasbg = false; e->dashed = 0; e->lw = 1;
     e->layer = (e->kind == K_REL) ? 1 : 0;                       /* arrows default to layer 1, everything else to 0 */
     bg_c = WHITE; bg_alpha = 0; bg_default = true;
     e->ltok = e->rtok = 0; e->stype = ST_NONE;
@@ -12769,7 +12770,7 @@ static void parse_style(Elem *e)
             /* comment line: not shown */
         } else if (is_prop(p, len, &kl)) {
             const char *v = p + kl + 1; int vl = len - kl - 1;
-            if (!strncmp(p, "lt", kl) && kl == 2) { if (e->kind == K_REL) parse_lt(e, v, vl); else e->dashed = (vl > 0 && v[0] == '.'); }
+            if (!strncmp(p, "lt", kl) && kl == 2) { if (e->kind == K_REL) parse_lt(e, v, vl); else e->dashed = (vl > 0 && v[0] == '.') ? (vl > 1 && v[1] == '.' ? 2 : 1) : 0; }
             else if (kl == 2 && !strncmp(p, "bg", 2)) {
                 /* UMLet: a background colour set on the default background gets alpha 125/255; if the background was already
                  * changed (e.g. by transparency=) its alpha is kept, so the order of bg= and transparency= does not matter */
@@ -13244,7 +13245,7 @@ static void ellipse_outline(float cx, float cy, float rx, float ry, Color c)
 }
 static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, c); }
 
-static void seg(Vector2 a, Vector2 b, bool dashed, float lw, Color c)
+static void seg(Vector2 a, Vector2 b, int dashed, float lw, Color c)          /* dashed: 0 solid, 1 dashed, 2 dotted */
 {
     lw *= line_mul;
     if (!dashed) {
@@ -13253,11 +13254,13 @@ static void seg(Vector2 a, Vector2 b, bool dashed, float lw, Color c)
     }
     {
         float dx = b.x - a.x, dy = b.y - a.y, d = sqrtf(dx*dx + dy*dy), t;
+        /* UMLet's strokes, measured in pixels on its export: dashed = 8 on, then 6 off / 7 on repeating (period 13); dotted = 1 on 2 off */
+        float k = fmaxf(line_mul, 1.0f), period = (dashed == 2 ? 3.0f : 13.0f)*k;
         if (d < 1) return;
         dx /= d; dy /= d;
-        for (t = 0; t < d; t += 10) {
-            float t2 = fminf(t + 6, d);
-            DrawLineEx((Vector2){ a.x + dx*t, a.y + dy*t }, (Vector2){ a.x + dx*t2, a.y + dy*t2 }, lw, c);
+        for (t = 0; t < d; t += period) {
+            float from = t + ((dashed == 1 && t > 0) ? k : 0), t2 = fminf(t + (dashed == 2 ? 1.0f : 8.0f)*k, d);
+            if (t2 > from) DrawLineEx((Vector2){ a.x + dx*from, a.y + dy*from }, (Vector2){ a.x + dx*t2, a.y + dy*t2 }, lw, c);
         }
     }
 }

@@ -159,3 +159,22 @@ APP_TEST(arrows, end_texts_are_placed_like_umlet)
     EXPECT_TRUE(end_text_pos(&E[r], 0, 0, 1, 30, &tx, &ty) && fabsf(tx - (85 - 30 - 5)) < 0.01f);
     clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
 }
+
+/* UMLet's line styles: "-" solid, "." dashed, ".." dotted - between any arrow heads, and for the border of a box */
+APP_TEST(arrows, line_styles_solid_dashed_dotted)
+{
+    static const struct { const char *text; int style, ltok, rtok; } CASE[] = {
+        { "lt=-", 0, 0, 0 }, { "lt=.", 1, 0, 0 }, { "lt=..", 2, 0, 0 }, { "lt=<-", 0, 1, 0 }, { "lt=<.", 1, 1, 0 }, { "lt=<..", 2, 1, 0 },
+        { "lt=..>", 2, 0, 1 }, { "lt=<<..", 2, 2, 0 }, { "lt=<<.>>", 1, 2, 2 } };
+    int i;
+    for (i = 0; i < (int)(sizeof CASE/sizeof CASE[0]); i++) {
+        int r = elem_add("Relation", 0, 0, 100, 10, CASE[i].text, -1);
+        parse_style(&E[r]);
+        EXPECT_EQ((int)E[r].dashed, CASE[i].style);
+        EXPECT_EQ(E[r].ltok, CASE[i].ltok);
+        EXPECT_EQ(E[r].rtok, CASE[i].rtok);
+    }
+    i = elem_add("UMLClass", 0, 0, 100, 50, "lt=..", -1); parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 2);
+    i = elem_add("UMLClass", 0, 0, 100, 50, "lt=.", -1);  parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 1);
+    i = elem_add("UMLClass", 0, 0, 100, 50, "A", -1);     parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 0);
+}

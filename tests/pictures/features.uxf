@@ -80,4 +80,6 @@ vertical</panel_attributes><additional_attributes>10;10;10;170</additional_attri
 <element><id>Relation</id><coordinates><x>300</x><y>560</y><w>220</w><h>80</h></coordinates><panel_attributes>lt=-&gt;
 angled</panel_attributes><additional_attributes>10;60;80;60;80;10;200;10</additional_attributes></element>
 <element><id>UMLSpecialState</id><coordinates><x>380</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=history_deep</panel_attributes><additional_attributes></additional_attributes></element>
+<element><id>Relation</id><coordinates><x>620</x><y>600</y><w>160</w><h>30</h></coordinates><panel_attributes>lt=&lt;..
+dotted</panel_attributes><additional_attributes>10;20;150;20</additional_attributes></element>
 </diagram>
