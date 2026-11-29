@@ -24,9 +24,10 @@ Examples
   ./build.sh release --ui-runs 1               shorter release check (reports itself as incomplete)
   ./build.sh release --update-pictures         accept an intended change of the drawing
 
-UI tests (they use ./umlet, so build the app first; Linux/X11, about 3 minutes)
+UI tests (they use ./umlet, so build the app first; Linux, about 3 minutes; invisible if Xvfb is installed)
   ./build.sh app && python3 tools/test_files_ui.py
   python3 tools/test_files_ui.py tab_menu_copy_name        one scenario
+  UI_DISPLAY=real python3 tools/test_files_ui.py ...       watch it on your desktop (then: hands off)
 
 Fresh copy (third_party/ and amalgam/ are not in git): fetch the sources, then generate amalgam/
 (generate it again whenever tools/amalgamate.py changes):

@@ -641,3 +641,15 @@ picture: `type=history_shallow` / `history_deep` draw an empty circle (UMLet sho
 state changes. UI tests attach a trace to every scenario, show its tail on failure, and `proof()` requires the actions of "nothing happens"
 scenarios to appear (verified: those fail when the menus are broken; the tab-menu case needed `menu.close`, because the old open-and-close-in-
 one-frame bug emits `menu.open` but is never seen open). Motivated by the weak "unsaved tab" test and by the release run disturbed by typing.
+
+## 23. Virtual display for the UI tests (2026-11-29)
+
+Step 4 of the UI-test speed plan. `tools/virtual_display.py` starts Xvfb for the UI suite (and for the release check's pictures), so
+nothing appears on the desktop, typing cannot disturb a run and the window is always 1280x800. 43/43 passed on it at the first run, same 191 s.
+- **Accident while trying it out:** `Xvfb -displayfd` picked display 0 although Xwayland owns :0 (Hyprland), replaced the socket
+  `/tmp/.X11-unix/X0` and removed it on exit: new X programs could not connect (repaired with a link to `X0_` until the next login).
+  Therefore: explicit numbers 99-129 only, only if no lock file / socket / abstract socket refers to the number, never the current $DISPLAY,
+  the server dies with its parent (PR_SET_PDEATHSIG), and the real display's socket files are compared before and after.
+- Reference pictures are now drawn with `LIBGL_ALWAYS_SOFTWARE=1`; identical on the real and the virtual display (13 px differed from the
+  graphics card's drawing, so the references were regenerated once).
+- Open: step 3 (several scenarios at once, one display each) and step 2 (shorter pauses).

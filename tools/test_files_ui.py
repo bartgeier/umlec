@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end tests of the file dialogs, prompts and the File menu.
-Drives ./umlet with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c) - the real keyboard, pointer and other
-windows are never touched.  Needs an X11 display (Xwayland is fine).  Run from the project root:
+Drives ./umlet with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c). With Xvfb installed the program runs on a
+private, invisible display (tools/virtual_display.py): nothing appears on the desktop and typing cannot disturb the tests.
+Without Xvfb, or with UI_DISPLAY=real, the windows open on the real display and take the keyboard focus. Run from the project root:
     python3 tools/test_files_ui.py [scenario ...]
 """
 import os, re, shutil, subprocess, sys, tempfile, time
@@ -184,6 +185,12 @@ if __name__ == "__main__":
     subprocess.run(["gcc", "-O2", os.path.join(ROOT, "tools", "xsend_script.c"), "-o", HELPER, "-lX11"], check=True)
     # sub-folder needs to exist for the navigation scenario (files dict can't create folders): handled by run()
     names = sys.argv[1:] or list(scenarios)
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import virtual_display
+    shown = virtual_display.start()                 # invisible private X server (Xvfb) if possible
+    print("display: " + ("virtual %s (set UI_DISPLAY=real to watch)" % shown if shown else
+                         "the REAL one - do not type or click while the tests run"), flush=True)
     res = []
     for n in names:
         d = os.path.join(SCR, n)

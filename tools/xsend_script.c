@@ -22,6 +22,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/XKBlib.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,7 +146,7 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "type")) {
             char *t = strtok(NULL, "\r\n"); char nm[8]; for (; t && *t; t++) {
-                if (*t == '.') strcpy(nm, "period"); else if (*t == ' ') strcpy(nm, "space"); else if (*t == '=') { key("equal", 0, 1); continue; }    /* Shift+0 on a German layout */ else if (*t == ',') strcpy(nm, "comma");
+                if (*t == '.') strcpy(nm, "period"); else if (*t == ' ') strcpy(nm, "space"); else if (*t == '=') { key("equal", 0, XkbKeycodeToKeysym(d, XKeysymToKeycode(d, XK_equal), 0, 0) != XK_equal); continue; }   /* Shift depends on the layout */ else if (*t == ',') strcpy(nm, "comma");
                 else if (*t == '-') strcpy(nm, "minus"); else if (*t == '~') strcpy(nm, "Return"); else { nm[0] = *t; nm[1] = 0; }       /* '~' = Enter */
                 key(nm, 0, 0);
             }

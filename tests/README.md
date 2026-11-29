@@ -20,7 +20,12 @@ No window is opened. The tests that need files make a temporary folder `umlet_te
 
     python3 tools/test_files_ui.py [scenario ...]
 
-They start the program and send events to its own window only. Linux with X11 / Xwayland; about 3 minutes for all. After a script the helper stops the program with SIGTERM.
+They start the program and send events to its own window only. Linux; about 3 minutes for all. After a script the helper stops the
+program with SIGTERM.
+
+**Virtual display:** with Xvfb installed (Arch: `sudo pacman -S xorg-server-xvfb`) the program runs on a private, invisible X display
+(`tools/virtual_display.py`, number 99 or higher): you can keep working, and the window is always 1280x800. `UI_DISPLAY=real` shows the
+windows on your desktop instead - then do not type or click while the tests run. Without Xvfb that happens automatically.
 
 ## Release check (slow and thorough)
 
@@ -33,7 +38,8 @@ single file builds; unit tests (gcc, clang, single file; also in 10 random order
 exported pictures equal the references in `tests/pictures/`; the UI suite 3 times. Output and logs: `build/release/`.
 
 **Reference pictures:** `tests/pictures/*.uxf` and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
-the drawing matches UMLet. They depend on the graphics driver: on another computer, create them anew (`--update-pictures`) first.
+the drawing matches UMLet. They are drawn in software (`LIBGL_ALWAYS_SOFTWARE`), so the graphics card does not matter; another Mesa version may still
+differ slightly.
 After an intended drawing change, look at `build/release/*-diff.png` (changed pixels in red) before updating.
 
 ## Tracing

@@ -5,11 +5,14 @@
   --update-pictures   accept the current drawing: rewrite tests/pictures/*.png (look at them before committing!)
 
 Stops at the first failure and prints the end of its log. Everything is built into build/release/, so ./umlet and dist/ are not touched.
-Needs gcc, clang, python3 and an X11 / Xwayland display. Linux only so far.
+Needs gcc, clang and python3, plus Xvfb (the tests then run invisibly) or else an X11 / Xwayland display that nobody touches
+while the UI tests run. Linux only so far.
 """
 import filecmp, os, shutil, subprocess, sys, time
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import virtual_display
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "release")
@@ -130,7 +133,12 @@ def pictures(update):
             new = os.path.join(OUT, name + ".png")
             if os.path.exists(new):
                 os.remove(new)
-            must([OUT + "/gcc/umlet", "tests/pictures/%s.uxf" % name, "--export", new, "--export-scale", scale], log)
+            virtual_display.start()                   # no window on the desktop; drawn in software = the same everywhere
+            try:
+                must([OUT + "/gcc/umlet", "tests/pictures/%s.uxf" % name, "--export", new, "--export-scale", scale], log,
+                     env={"LIBGL_ALWAYS_SOFTWARE": "1"})
+            finally:
+                virtual_display.stop()
             if not os.path.exists(new):
                 raise Failed("no picture was exported for %s.uxf" % name)
             if update:
@@ -183,8 +191,9 @@ def main():
     step("unit tests against the single file", unit_single)
     step("unit tests with memory + undefined-behaviour checks", sanitizers)
     step("exported pictures match the references", pictures(update))
+    hidden = bool(shutil.which("Xvfb")) and os.environ.get("UI_DISPLAY") != "real"
     for i in range(1, ui_runs + 1):
-        step("UI tests, run %d of %d (keep the desktop calm)" % (i, ui_runs), ui(i, ui_runs))
+        step("UI tests, run %d of %d (%s)" % (i, ui_runs, "virtual display" if hidden else "hands off the desktop"), ui(i, ui_runs))
     if ui_runs == 0:
         skipped.append("UI tests (--ui-runs 0)")
     elif ui_runs < 3:
