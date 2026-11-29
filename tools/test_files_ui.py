@@ -215,6 +215,9 @@ scenarios = {
      lambda tmp, out, t: ([len(p.split(";")) for p in points(out)] == [4] and ends(out) == [(200, 260), (200, 180)], "points %s, ends %s" % (points(out), ends(out)))),
  "unselected_arrow_drag_end_moves_end": lambda: run("unselected_arrow_drag_end_moves_end", {}, FR, ["drag 140 332 200 332", "wait 600"],
      lambda tmp, out, t: ([len(p.split(";")) for p in points(out)] == [4] and ends(out) == [(200, 260), (140, 180)], "points %s, ends %s" % (points(out), ends(out)))),
+ "arrows_palette_places_an_arrow": lambda: run("arrows_palette_places_an_arrow", {}, FR,
+     ["click W-160 92", "wait 600", "click W-160 234", "wait 600", "dblclick W-237 229", "wait 700"],          # palette list, "Arrows", then row 2 left
+     lambda tmp, out, t: (arrows(out) == 2 and any(x == "lt=&lt;-&gt;" for x in texts(out)), "arrows %d, texts %s" % (arrows(out), texts(out)))),
 }
 
 # ------------------------------------------------------------------ running them

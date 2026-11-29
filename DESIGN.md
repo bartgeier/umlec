@@ -685,3 +685,11 @@ Reported: `lt=<..` is a fine dotted line in UMLet; ours was dashed (only the fir
 (`-`, `.`, `..`, UMLet `LineType`) for arrows and box borders. Strokes: UMLet's {8,5} and {1,2}; the dashed one is matched to its PNG
 export pixel for pixel (8 on, then 6 off / 7 on); the dotted one follows the source (no UMLet picture to compare). Dash lengths scale with
 the export scale. Ellipses and rounded boxes are still drawn solid; the double styles (`=`, `:`, `::`) are not implemented.
+
+## 28. The "Arrows" palette (2026-11-29)
+
+A fifth palette: every arrow we can draw (heads `<` `<<` `<<<` `<<<<` `<<<<<`, solid / dashed / dotted), then one example per keyword of an
+arrow - `m1 m2 r1 r2`, middle text, `\n`, `m1pos m2pos r1pos r2pos cpos`, `cbase`, `fg`, `lw` - and one with several together. The
+labels name the keyword; the placed arrow shows its text in the Properties box. Unit test (every head, style and keyword present) and a UI
+scenario. UMLet also has arrow ends we cannot draw yet and therefore do not offer: `|` `||` `o` `x` `()` `(+)` `[text]` box ends,
+ball/socket and crow's-foot forms, and the double lines `=` `:` `::`.

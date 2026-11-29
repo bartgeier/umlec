@@ -6,7 +6,7 @@ APP_TEST(palettes, items_are_valid_and_placing_copies)
     int c;
     palettes_init();
     int pi, ii, inh = -1, dec = -1, ini = -1, act = -1, n;
-    EXPECT_TRUE(npal == 4);
+    EXPECT_TRUE(npal == 5);
     for (pi = 0; pi < npal; pi++) {
         EXPECT_TRUE(PAL[pi].n > 0);
         for (ii = 0; ii < PAL[pi].n; ii++) {
@@ -138,4 +138,33 @@ APP_TEST(palettes, state_machine_offers_both_history_states)
     EXPECT_EQ((int)PAL[sm].it[d].e.stype, (int)ST_HISTORY_DEEP);
     EXPECT_STREQ(PAL[sm].it[h].e.text, "type=history_shallow");
     EXPECT_STREQ(PAL[sm].it[d].e.text, "type=history_deep");
+}
+
+/* the Arrows palette: every arrow we draw, and an example of every keyword of an arrow */
+APP_TEST(palettes, arrows_shows_every_head_and_keyword)
+{
+    static const char *KEY[] = { "m1=", "m2=", "r1=", "r2=", "m1pos=", "m2pos=", "r1pos=", "r2pos=", "cpos=", "cbase=", "fg=", "lw=", "\\n" };
+    int i, k, ar = -1, head[6] = { 0 }, style[3] = { 0 };
+    palettes_init();
+    for (i = 0; i < npal; i++) if (!strcmp(PAL[i].name, "Arrows")) ar = i;
+    ASSERT_TRUE(ar >= 0);
+    for (i = 0; i < PAL[ar].n; i++) {
+        const Elem *e = &PAL[ar].it[i].e;
+        EXPECT_EQ((int)e->kind, (int)K_REL);
+        EXPECT_TRUE(e->npts >= 2 && !strncmp(e->text, "lt=", 3));
+        head[e->ltok] = 1; style[e->dashed] = 1;
+        if (strchr(e->text, '<') && e->ltok == 0) EXPECT_TRUE(!"an arrow head that is written but not drawn");
+    }
+    for (i = 0; i < 6; i++) EXPECT_TRUE(head[i]);
+    for (i = 0; i < 3; i++) EXPECT_TRUE(style[i]);
+    for (k = 0; k < (int)(sizeof KEY/sizeof KEY[0]); k++) {
+        int found = 0;
+        for (i = 0; i < PAL[ar].n; i++) if (strstr(PAL[ar].it[i].e.text, KEY[k])) found = 1;
+        EXPECT_TRUE_MSG(found, KEY[k]);
+    }
+    for (i = 0; i < PAL[ar].n; i++) {                                   /* each one can be placed and keeps its text */
+        int c = place_template(&PAL[ar].it[i].e, 0, 0);
+        parse_style(&E[c]);
+        EXPECT_STREQ(E[c].text, PAL[ar].it[i].e.text);
+    }
 }

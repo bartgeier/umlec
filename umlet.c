@@ -2167,7 +2167,7 @@ static void clip_paste_ui(void)
 #define PAL_CELL_H 78.0f
 typedef struct { char name[24]; Elem e; } PItem;
 typedef struct { const char *name; PItem *it; int n; } Palette;
-static Palette PAL[4];
+static Palette PAL[5];
 static int npal = 0;
 static int pal_active = 0;
 static bool pal_dd_edit = false;
@@ -2178,7 +2178,7 @@ static int pal_last_idx = -1;        /* for double-click detection */
 static double pal_last_t = 0;
 static bool pal_moved = false;
 static Vector2 pal_dstart;
-static const char *pal_names = "UML Class;State Machine;Use Case;Generic";
+static const char *pal_names = "UML Class;State Machine;Use Case;Generic;Arrows";
 
 static void pal_add(Palette *p, const char *label, const char *id, float w, float h, const char *text, const char *pts)
 {
@@ -2243,6 +2243,36 @@ static void palettes_init(void)
     pal_add(p, "Dashed line", "Relation", 120, 20, "lt=.", L);
     pal_add(p, "Arrow", "Relation", 120, 20, "lt=->", L);
     pal_add(p, "Double arrow", "Relation", 120, 20, "lt=<->", L);
+
+    /* every arrow we can draw, then examples of the keywords: place one and read its text in the Properties box */
+    p = &PAL[npal++]; p->name = "Arrows";
+    {
+        static const char *PLAIN[][2] = {
+            { "lt=-", "lt=-" }, { "lt=->", "lt=->" }, { "lt=<->", "lt=<->" }, { "lt=<<-", "lt=<<- inheritance" },
+            { "lt=<<<-", "lt=<<<- filled" }, { "lt=<<<<-", "lt=<<<<- aggregation" }, { "lt=<<<<<-", "lt=<<<<<- composition" },
+            { "lt=.", "lt=. dashed" }, { "lt=<.", "lt=<. dependency" }, { "lt=<<.", "lt=<<. realization" }, { "lt=..", "lt=.. dotted" },
+            { "lt=<..", "lt=<.." } };
+        static const char *EXAMPLE[][2] = {
+            { "lt=-\nm1=1\nm2=0..*", "m1  m2  (ends)" },
+            { "lt=-\nr1=owner\nr2=items", "r1  r2  (roles)" },
+            { "lt=->\nuses", "middle text" },
+            { "lt=->\nm2=two\\nlines", "\\n  (new line)" },
+            { "lt=->\nm1=moved\nm1pos=15,12", "m1pos=x,y" },
+            { "lt=->\nm2=moved\nm2pos=-15,12", "m2pos=x,y" },
+            { "lt=-\nr1=moved\nr1pos=15,-8", "r1pos=x,y" },
+            { "lt=-\nr2=moved\nr2pos=-15,-8", "r2pos=x,y" },
+            { "lt=->\nshifted\ncpos=0,20", "cpos=x,y  (middle)" },
+            { "lt=->\nbelow\ncbase=d", "cbase=u d r l" },
+            { "lt=->\nfg=blue\nblue", "fg=colour" },
+            { "lt=->\nlw=3\nthick", "lw=width" },
+            { "lt=<<<<-\nm1=1\nm2=*\nr1=whole\nr2=part\nhas", "all together" } };
+        int k;
+        for (k = 0; k < (int)(sizeof PLAIN/sizeof PLAIN[0]); k++) pal_add(p, PLAIN[k][1], "Relation", 120, 20, PLAIN[k][0], L);
+        for (k = 0; k < (int)(sizeof EXAMPLE/sizeof EXAMPLE[0]); k++) {
+            bool all = k == (int)(sizeof EXAMPLE/sizeof EXAMPLE[0]) - 1;      /* "all together" needs a longer arrow */
+            pal_add(p, EXAMPLE[k][1], "Relation", all ? 220 : 160, 50, EXAMPLE[k][0], all ? "10;25;210;25" : "10;25;150;25");
+        }
+    }
 }
 
 static int place_template(const Elem *t, float x, float y)
