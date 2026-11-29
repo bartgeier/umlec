@@ -669,3 +669,7 @@ Reported: a double-click copies a graphic but not an arrow - the first click mad
 (`RelationPointHandler.getSelectionAndMovePointsIfNecessary`, called from `drag`). Now a press on a selected arrow's line is a pending joint
 (`DM_JOINT`) that is inserted once the mouse has moved 4 px; a click only selects. A double-click on the line, the middle square or an end
 point copies the arrow; a double-click on an inner joint still removes it. Five UI scenarios (four fail with the previous build).
+Follow-up (same day, confirmed by the user for UMLet): an arrow that is NOT selected reacts the same way. The press selects it first, then
+dragging its line makes a joint, the middle square (shown only once selected, but grabbable at once) moves the whole arrow, and an end point
+moves only that end. Before, any drag on an unselected arrow moved all of it. A handle of the already selected element keeps precedence;
+an arrow that is part of a multi-selection still moves the selection.

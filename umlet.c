@@ -3831,6 +3831,22 @@ int main(int argc, char **argv)
                 bool consumed = false;                       /* press already handled by an arrow handle */
                 ed_focus = false;
                 drag = DM_NONE;
+                /* an arrow that is not selected yet reacts like a selected one (as in UMLet): select it first, then its parts work at
+                 * once - dragging the line makes a joint, the middle moves the whole arrow, an end moves only that end.  A handle of
+                 * the element that is already selected keeps precedence. */
+                if (!extend) {
+                    bool on_handle = false;
+                    if (sc == 1) {
+                        const Elem *s = &E[sel_first()];
+                        int hx, hy;
+                        if (s->kind == K_REL) on_handle = rel_hit(s, m).kind != RH_NONE;
+                        else on_handle = handle_hit((Rectangle){ sxf(s->x), syf(s->y), s->w*cam.zoom, s->h*cam.zoom }, m, &hx, &hy);
+                    }
+                    if (!on_handle) {
+                        int h = hit_test(wm);
+                        if (h >= 0 && E[h].kind == K_REL && !E[h].sel) { sel_clear(); E[h].sel = true; sc = 1; ed_pos = E[h].tlen; }
+                    }
+                }
                 /* handles of a single selected element */
                 if (sc == 1) {
                     Elem *e = &E[sel_first()];

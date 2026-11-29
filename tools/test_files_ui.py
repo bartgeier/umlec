@@ -32,6 +32,14 @@ def points(path):
     if not os.path.exists(path): return []
     return re.findall(r"<id>Relation</id>.*?<additional_attributes>(.*?)</additional_attributes>", open(path, encoding="utf-8").read(), re.S)
 
+def ends(path):
+    """First and last point (diagram coordinates) of the first saved arrow."""
+    if not os.path.exists(path): return []
+    m = re.search(r"<id>Relation</id>.*?<x>(-?\d+)</x>\s*<y>(-?\d+)</y>.*?<additional_attributes>(.*?)</additional_attributes>", open(path, encoding="utf-8").read(), re.S)
+    if not m: return []
+    x, y, v = int(m.group(1)), int(m.group(2)), [float(n) for n in m.group(3).split(";")]
+    return [(round(x + v[0]), round(y + v[1])), (round(x + v[-2]), round(y + v[-1]))]
+
 def run(name, files, app_args, script, check, timeout=60):
     tmp = os.path.join(SCR, name); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     for fn, content in files.items():
@@ -200,6 +208,13 @@ scenarios = {
                                ("select", "first=Relation"), ("drag.start", "kind=joint"), never=("elements", "undo.undo"))),
  "arrow_drag_line_makes_joint": lambda: run("arrow_drag_line_makes_joint", {}, FR, ["click 140 315", "wait 700", "drag 140 315 200 315", "wait 600"],
      lambda tmp, out, t: (arrows(out) == 1 and [len(p.split(";")) for p in points(out)] == [6], "arrows %d, points %s" % (arrows(out), points(out)))),
+ # an arrow that is not selected yet: the sample arrow runs from (140,260) to (140,180) in the diagram; on screen y is 72 more
+ "unselected_arrow_drag_line_makes_joint": lambda: run("unselected_arrow_drag_line_makes_joint", {}, FR, ["drag 140 315 200 315", "wait 600"],
+     lambda tmp, out, t: ([len(p.split(";")) for p in points(out)] == [6] and ends(out) == [(140, 260), (140, 180)], "points %s, ends %s" % (points(out), ends(out)))),
+ "unselected_arrow_drag_square_moves_all": lambda: run("unselected_arrow_drag_square_moves_all", {}, FR, ["drag 140 292 200 292", "wait 600"],
+     lambda tmp, out, t: ([len(p.split(";")) for p in points(out)] == [4] and ends(out) == [(200, 260), (200, 180)], "points %s, ends %s" % (points(out), ends(out)))),
+ "unselected_arrow_drag_end_moves_end": lambda: run("unselected_arrow_drag_end_moves_end", {}, FR, ["drag 140 332 200 332", "wait 600"],
+     lambda tmp, out, t: ([len(p.split(";")) for p in points(out)] == [4] and ends(out) == [(200, 260), (140, 180)], "points %s, ends %s" % (points(out), ends(out)))),
 }
 
 # ------------------------------------------------------------------ running them
