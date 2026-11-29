@@ -1,21 +1,45 @@
 #!/bin/sh
-# Build cUmlet.
-#
-#   ./build.sh               raylib, the app and a small demo      -> ./umlet, ./hello
-#   ./build.sh test          build and run the unit tests          -> tests/run_tests
-#   ./build.sh test single   the same tests against dist/umlet.c   -> tests/run_tests
-#   ./build.sh single        regenerate dist/umlet.c, compile it   -> dist/umlet_single
-#
-#   Test options go at the end:   ./build.sh test --filter=undo.*      ./build.sh test --list-tests
-#
-# Fresh copy?  third_party/ and amalgam/ are not in git. Fetch the sources, then generate amalgam/ (again whenever the script changes):
-#   git clone https://github.com/raysan5/raylib.git third_party/raylib-src && git -C third_party/raylib-src checkout f599422
-#   git clone https://github.com/raysan5/raygui.git third_party/raygui-src && git -C third_party/raygui-src checkout 2a3c479
-#   python3 tools/amalgamate.py third_party/raylib-src/src third_party/raygui-src amalgam
-#
-# Linux / macOS / MSYS2 (only Linux is tested).  Another compiler:  CC=clang ./build.sh
+# Build cUmlet.  Start without arguments to see the help.
 set -e
 cd "$(dirname "$0")"
+
+usage() {
+  cat <<'HELP'
+cUmlet build script
+
+  ./build.sh app            build raylib, the app and a small demo      -> ./umlet, ./hello
+  ./build.sh test           build and run the unit tests                -> tests/run_tests
+  ./build.sh test single    the same tests against dist/umlet.c         -> tests/run_tests
+  ./build.sh single         regenerate dist/umlet.c and compile it      -> dist/umlet_single
+  ./build.sh help           show this help (also: no arguments)
+
+Examples
+  ./build.sh app && ./umlet                    build and start the program
+  ./build.sh app && ./umlet diagrams.uxf       ... and open a diagram
+  ./build.sh test --list-tests                 names of all unit tests
+  ./build.sh test --filter=undo.*              only the undo tests
+  CC=clang ./build.sh app                      another compiler
+
+UI tests (they use ./umlet, so build the app first; Linux/X11, several minutes)
+  ./build.sh app && python3 tools/test_files_ui.py
+  python3 tools/test_files_ui.py tab_menu_copy_name        one scenario
+
+Fresh copy (third_party/ and amalgam/ are not in git): fetch the sources, then generate amalgam/
+(generate it again whenever tools/amalgamate.py changes):
+  git clone https://github.com/raysan5/raylib.git third_party/raylib-src && git -C third_party/raylib-src checkout f599422
+  git clone https://github.com/raysan5/raygui.git third_party/raygui-src && git -C third_party/raygui-src checkout 2a3c479
+  python3 tools/amalgamate.py third_party/raylib-src/src third_party/raygui-src amalgam
+
+Only Linux is tested (macOS / MSYS2 are prepared but untried).
+HELP
+}
+
+case "$1" in
+  app|single|test) ;;
+  ""|help|-h|--help) usage; exit 0 ;;
+  *) echo "build.sh: unknown command '$1'" >&2; echo >&2; usage >&2; exit 1 ;;
+esac
+
 case "$(uname -s)" in
   Linux)  LIBS="-lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt" ;;
   Darwin) LIBS="-framework Cocoa -framework OpenGL -framework IOKit -framework CoreVideo" ;;

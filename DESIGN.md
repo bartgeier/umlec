@@ -70,7 +70,7 @@ data; scripts live elsewhere.
 
 - `tools/amalgamate.py <raylib-src> <raygui-src> amalgam` generates `amalgam/raylib_amalgam.{c,h}` + `raygui.h` (~84.6k lines).
 - Builds warning-free with `gcc` and `clang`, **even with `-std=c99`** (no `gnu99` needed on Linux).
-- Smoke test `demo/hello.c` (`./build.sh`) opens a window via RGFW/X11, OpenGL 4.6, runs at 60 FPS.
+- Smoke test `demo/hello.c` (`./build.sh app`) opens a window via RGFW/X11, OpenGL 4.6, runs at 60 FPS.
 - Measured memory: ~52 MB RSS for a window + raygui (the 20-50 MB estimate was slightly low).
 - Two upstream workarounds, both applied by the script:
   - `stb_image_resize2.h` re-includes itself and cannot be inlined -> replaced by a small bilinear `stbir_resize_uint8_linear` (only used by `ImageResize()`).
@@ -616,3 +616,6 @@ tests (see `tests/README.md`). Earlier sections of this document that say "selft
 - Found by the sanitizer / the follow-up scan: a test passed a wrong text length (read past the string), and the APPLICATION had the same
   kind of bug: the toolbar "Class" button created "+method(): vo" (length 41 for 43 characters). `elem_add` now accepts -1 = strlen; test added.
 - UI tests: the editor scenarios assumed a 508 px high window; `tools/xsend_script.c` now computes the editor position (`ed1`).
+
+`./build.sh` without arguments only prints the help (the user's convention for scripts); building the app is `./build.sh app`, an unknown word
+prints the help and fails. `dist/build.sh` (one job) still builds when started without arguments.

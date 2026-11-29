@@ -1,7 +1,7 @@
 /* Compare two PNGs of the same size (e.g. UMLet's export vs ours): per-tile count of clearly different pixels,
  * a heat map PNG, and the worst tiles.  Pixels whose channels all differ by <= 48 are treated as equal (anti-aliasing).
  * Build: cc -std=gnu99 -O2 -w tools/png_diff.c build_raylib.o -o png_diff -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
- *        (needs the raylib object from ./build.sh; uses only raylib's CPU image functions, no window)
+ *        (needs the raylib object from ./build.sh app; uses only raylib's CPU image functions, no window)
  * Usage: png_diff ref.png ours.png heat.png [tile=100] [top=25] */
 #include "../amalgam/raylib_amalgam.h"
 #include <stdio.h>
