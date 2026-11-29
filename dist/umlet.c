@@ -14792,7 +14792,7 @@ static void draw_panel(int W, int H)
     } else if (sc > 1) {
         text_draw(TextFormat("%d elements selected", sc), (Vector2){ ed.x, ed.y }, 20, DARKGRAY);
     } else {
-        const char *help = "Arrow: click line = joint, dbl-click it = del\n"
+        const char *help = "Arrow: drag line = joint, dbl-click joint = del\n"
                            "Drag element  move   Space+drag  pan\n"
                            "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
                            "Wheel  scroll      Ctrl+Wheel  zoom\n"
@@ -15931,13 +15931,13 @@ extern void amalgam_WaitForEvents(double seconds);
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
-enum { DM_NONE, DM_PAN, DM_MOVE, DM_RESIZE, DM_PT, DM_RUBBER };
+enum { DM_NONE, DM_PAN, DM_MOVE, DM_RESIZE, DM_PT, DM_RUBBER, DM_JOINT };   /* DM_JOINT: pressed on an arrow's line; becomes a joint only if dragged */
 
 /* Called once per frame while tracing: reports what CHANGED (selection, dragging, view, menus closing, ...), so those need no
  * TRACE() at every place that can change them. */
 static void trace_watch(int drag, int W, int H)
 {
-    static const char *DRAG[] = { "none", "pan", "move", "resize", "point", "rubber" };
+    static const char *DRAG[] = { "none", "pan", "move", "resize", "point", "rubber", "joint" };
     static struct { int w, h, tab, n, sel, drag, ctx, fmenu, dlg, edf, ea, eb, mod; unsigned first; float x, y, z; } was;
     static bool init = false;
     int i, n = 0, a = -1, b = -1; unsigned first = 0;
@@ -15986,6 +15986,7 @@ int main(int argc, char **argv)
     int cur_cursor = CUR_DEFAULT;
     int last_pt_idx = -1;                              /* double-click detection on arrow joints */
     double last_pt_t = 0;
+    int joint_seg = 0; Pt joint_at = { 0, 0 }; Vector2 joint_press = { 0, 0 };     /* the pending joint (DM_JOINT) */
     Vector2 cursor_m = { -1, -1 };
     Vector2 drag_start = { 0, 0 };
     float acc_x = 0, acc_y = 0, app_x = 0, app_y = 0;
@@ -16271,7 +16272,12 @@ int main(int argc, char **argv)
                     Elem *e = &E[sel_first()];
                     if (e->kind == K_REL) {
                         RelHit rh = rel_hit(e, m);
-                        if (rh.kind == RH_POINT) {
+                        bool end_pt = rh.kind == RH_POINT && (rh.idx == 0 || rh.idx == e->npts - 1);
+                        if (!extend && (rh.kind == RH_LINE || rh.kind == RH_MID || end_pt) && sel_first() == last_click_hit &&
+                            GetTime() - last_click_t < 0.4 && fabsf(m.x - last_click_p.x) < 6 && fabsf(m.y - last_click_p.y) < 6) {
+                            duplicate_selected();                           /* double-click on an arrow: a copy, as for every graphic */
+                            title_dirty = true; last_click_hit = -1; consumed = true;
+                        } else if (rh.kind == RH_POINT) {
                             double now = GetTime();
                             if (rh.idx > 0 && rh.idx < e->npts - 1 && rh.idx == last_pt_idx && now - last_pt_t < 0.4) {
                                 rel_remove_point(e, rh.idx);              /* double-click on a joint removes it */
@@ -16283,13 +16289,12 @@ int main(int argc, char **argv)
                             }
                         } else if (rh.kind == RH_MID) {                   /* the square: move the whole arrow */
                             drag = DM_MOVE; acc_x = acc_y = app_x = app_y = 0; glue_build();
-                        } else if (rh.kind == RH_LINE) {                  /* click on the line: new joint, which can be dragged at once */
-                            Pt at = { rh.at.x, rh.at.y };
-                            if (rel_insert_point(e, rh.idx, at)) {
-                                touch(); dirty = true; title_dirty = true;
-                                drag = DM_PT; drag_idx = sel_first(); drag_pt = rh.idx + 1; last_pt_idx = -1;
-                            }
+                            last_click_t = GetTime(); last_click_p = m; last_click_hit = sel_first();
+                        } else if (rh.kind == RH_LINE) {                  /* on the line: DRAGGING makes a joint (like UMLet); a click does not */
+                            drag = DM_JOINT; drag_idx = sel_first(); joint_seg = rh.idx; joint_at.x = rh.at.x; joint_at.y = rh.at.y; joint_press = m;
+                            last_click_t = GetTime(); last_click_p = m; last_click_hit = sel_first(); last_pt_idx = -1;
                         }
+                        if (end_pt && drag == DM_PT) { last_click_t = GetTime(); last_click_p = m; last_click_hit = sel_first(); }
                     } else {
                         Rectangle sr = { sxf(e->x), syf(e->y), e->w*cam.zoom, e->h*cam.zoom };
                         int hx, hy;
@@ -16381,6 +16386,14 @@ int main(int argc, char **argv)
                 if (nr.x != e->x || nr.y != e->y || nr.width != e->w || nr.height != e->h) {
                     e->x = nr.x; e->y = nr.y; e->w = nr.width; e->h = nr.height;
                     glue_update(); touch(); dirty = true; title_dirty = true;
+                }
+            } else if (drag == DM_JOINT) {
+                if (fabsf(m.x - joint_press.x) + fabsf(m.y - joint_press.y) >= 4.0f) {      /* moved: now it is a drag */
+                    if (rel_insert_point(&E[drag_idx], joint_seg, joint_at)) {
+                        drag = DM_PT; drag_pt = joint_seg + 1;
+                        touch(); dirty = true; title_dirty = true;
+                    } else drag = DM_NONE;                                   /* the arrow has the maximum number of points */
+                    last_click_hit = -1;                                     /* a drag is not the first half of a double-click */
                 }
             } else if (drag == DM_PT) {
                 Elem *e = &E[drag_idx];

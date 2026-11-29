@@ -662,3 +662,10 @@ Default 4. Found by repeating: `close_unsaved_save_quits` failed in 3 of 8 runs 
 release then hit a vanished window (BadWindow aborted the helper); the helper now ignores that error (a crash is still seen in the exit
 status). After the fix: 40/40 for that scenario, 10 full runs and 5 more with four compilers loading the machine (load 23): all 43/43.
 On the real display the suite still runs one at a time. Open: step 2 (shorter pauses).
+
+## 25. Arrows: joints on drag, double-click copies (2026-11-29)
+
+Reported: a double-click copies a graphic but not an arrow - the first click made a joint. UMLet creates a point only while DRAGGING a line
+(`RelationPointHandler.getSelectionAndMovePointsIfNecessary`, called from `drag`). Now a press on a selected arrow's line is a pending joint
+(`DM_JOINT`) that is inserted once the mouse has moved 4 px; a click only selects. A double-click on the line, the middle square or an end
+point copies the arrow; a double-click on an inner joint still removes it. Five UI scenarios (four fail with the previous build).

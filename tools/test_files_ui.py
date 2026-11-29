@@ -23,6 +23,15 @@ def texts(path):
     if not os.path.exists(path): return None
     return re.findall(r"<panel_attributes>(.*?)</panel_attributes>", open(path, encoding="utf-8").read(), re.S)
 
+def arrows(path):
+    """How many arrows the saved diagram has."""
+    return open(path, encoding="utf-8").read().count("<id>Relation</id>") if os.path.exists(path) else -1
+
+def points(path):
+    """The point lists of the saved arrows, e.g. ["10.0;90.0;10.0;10.0"]."""
+    if not os.path.exists(path): return []
+    return re.findall(r"<id>Relation</id>.*?<additional_attributes>(.*?)</additional_attributes>", open(path, encoding="utf-8").read(), re.S)
+
 def run(name, files, app_args, script, check, timeout=60):
     tmp = os.path.join(SCR, name); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     for fn, content in files.items():
@@ -180,6 +189,17 @@ scenarios = {
  "tab_menu_unsaved_has_nothing_to_copy": lambda: run("tab_menu_unsaved_has_nothing_to_copy", {}, FR,
      ["rclick 60 58", "wait 500", "click 155 107", "wait 500", "key a ctrl", "wait 300", "click W-300 ed1", "wait 500", "key v ctrl", "wait 800"],
      lambda tmp, out, t: proof(tmp, (not any("untitled" in x for x in texts(out)), "exit-save texts %s" % texts(out)), ('menu.open', 'kind=tab'), ('input.press', 'button=left'), ('menu.close', 'kind=tab'), never=('menu.choose',))),
+ "arrow_double_click_copies": lambda: run("arrow_double_click_copies", {}, FR, ["dblclick 140 315", "wait 600"],          # on the sample arrow's line
+     lambda tmp, out, t: (arrows(out) == 2 and "10.0;90.0;10.0;10.0" in points(out), "arrows %d, points %s" % (arrows(out), points(out)))),
+ "arrow_double_click_when_selected_copies": lambda: run("arrow_double_click_when_selected_copies", {}, FR, ["click 140 315", "wait 700", "dblclick 140 315", "wait 600"],
+     lambda tmp, out, t: (arrows(out) == 2 and all(len(p.split(";")) == 4 for p in points(out)), "arrows %d, points %s" % (arrows(out), points(out)))),
+ "arrow_double_click_on_square_copies": lambda: run("arrow_double_click_on_square_copies", {}, FR, ["dblclick 140 292", "wait 600"],
+     lambda tmp, out, t: (arrows(out) == 2 and all(len(p.split(";")) == 4 for p in points(out)), "arrows %d, points %s" % (arrows(out), points(out)))),
+ "arrow_clicks_make_no_joint": lambda: run("arrow_clicks_make_no_joint", {}, FR, ["click 140 315", "wait 700", "click 140 315", "wait 700"],
+     lambda tmp, out, t: proof(tmp, (arrows(out) == 1 and points(out) == ["10.0;90.0;10.0;10.0"], "arrows %d, points %s" % (arrows(out), points(out))),
+                               ("select", "first=Relation"), ("drag.start", "kind=joint"), never=("elements", "undo.undo"))),
+ "arrow_drag_line_makes_joint": lambda: run("arrow_drag_line_makes_joint", {}, FR, ["click 140 315", "wait 700", "drag 140 315 200 315", "wait 600"],
+     lambda tmp, out, t: (arrows(out) == 1 and [len(p.split(";")) for p in points(out)] == [6], "arrows %d, points %s" % (arrows(out), points(out)))),
 }
 
 # ------------------------------------------------------------------ running them
