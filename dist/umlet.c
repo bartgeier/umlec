@@ -14614,7 +14614,7 @@ static int pal_last_idx = -1;        /* for double-click detection */
 static double pal_last_t = 0;
 static bool pal_moved = false;
 static Vector2 pal_dstart;
-static const char *pal_names = "UML Class;State Machine;Use Case;Generic;Arrows;Generic Colors";
+static const char *pal_names = "UML Class;State Machine;Use Case;Generic;Arrows;Colors";
 
 static void pal_add(Palette *p, const char *label, const char *id, float w, float h, const char *text, const char *pts)
 {
@@ -14710,8 +14710,8 @@ static void palettes_init(void)
         }
     }
 
-    /* UMLet's "Generic Colors": one use case per colour, in its two columns */
-    p = &PAL[npal++]; p->name = "Generic Colors";
+    /* "Colors" (UMLet calls it "Generic Colors"): one use case per colour, in UMLet's two columns */
+    p = &PAL[npal++]; p->name = "Colors";
     {
         static const char *COLOR[] = { "red", "white", "green", "light_gray", "blue", "gray", "yellow", "dark_gray",
                                        "orange", "black", "magenta", "pink", "cyan", "#3c7a00" };

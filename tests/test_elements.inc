@@ -169,12 +169,12 @@ APP_TEST(palettes, arrows_shows_every_head_and_keyword)
     }
 }
 
-/* "Generic Colors" as in UMLet: every colour is understood and fills its element */
+/* "Colors", as UMLet's "Generic Colors": every colour is understood and fills its element */
 APP_TEST(palettes, generic_colors_fill_their_elements)
 {
     int i, gc = -1;
     palettes_init();
-    for (i = 0; i < npal; i++) if (!strcmp(PAL[i].name, "Generic Colors")) gc = i;
+    for (i = 0; i < npal; i++) if (!strcmp(PAL[i].name, "Colors")) gc = i;
     ASSERT_TRUE(gc >= 0);
     ASSERT_TRUE(PAL[gc].n == 15);
     for (i = 0; i < PAL[gc].n; i++) {
