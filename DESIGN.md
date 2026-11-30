@@ -714,3 +714,16 @@ These are UMLet's `<help_text>`: free text with lines such as `fontfamily=` / `f
 - While empty and unfocused, the box shows the key help in grey.
 - NOT yet: the settings have no effect on the drawing (`fontsize=` / `fontfamily=` are stored only).
 - Tests: 6 unit tests (`settings.*`) and 4 UI scenarios (`file_settings_*`).
+
+## 31. The diagram's font: fontsize= and fontfamily= (2026-11-30)
+
+The two lines in the file settings now change the drawing. Rules as in UMLet (`HelpPanelChanged`): only whole lines (not after `//` or a
+blank), the first matching line decides; `fontfamily=` exactly `SansSerif`, `Serif` or `Monospaced`; defaults SansSerif 14 (sizes clamped 4..100).
+- Fonts built in: subsets of Liberation Sans, Serif and Mono, four styles each, renamed "cUmlet Sans / Serif / Mono" (OFL);
+  `tools/make_font.py` generates all twelve. `font_data.h` grew from 0.5 to 1.5 MB, `dist/umlet.c` from 4.9 to 5.9 MB.
+- Scaling: size/14 times the calibrated measures; line pitch = UMLet's height + 3, dividers and border distances stay fixed; families are
+  placed so that baselines match the sans-serif (`doc_*` functions). With no settings the exports are pixel-identical to before.
+- Palette thumbnails and the user interface always use the default font. Elements are not resized: big fonts overflow, as in UMLet.
+- Per tab, undoable, immediate while typing. Reference pictures `fonts_mono` / `fonts_serif`; 4 unit tests (`font.*`).
+- NOT verified against UMLet's own rendering with these settings (no reference picture yet). Per-element `fontsize=` is still ignored.
+  At very small sizes the letter spacing is uneven (the rasteriser rounds each glyph's advance to whole pixels).

@@ -78,3 +78,59 @@ APP_TEST(text, colours_and_transparency)
     EXPECT_TRUE(E[d].bg.g == 165);                                                                        /* UMLet's orange, not (255,200,0) */
     clear_all();
 }
+
+/* ---- the diagram's font: fontsize= / fontfamily= in the file settings ---- */
+#define SETTINGS(str) do { const char *s_ = str; text_set(help_doc(), s_, (int)strlen(s_)); } while (0)
+
+APP_TEST(font, defaults_are_sans_14_with_the_calibrated_measures)
+{
+    EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS);
+    EXPECT_TRUE(doc_px() == FONT_W && fabsf(doc_line() - LINE_H) < 0.001f && fabsf(doc_hmax() - (LINE_H - 3)) < 0.001f);
+    EXPECT_TRUE(fabsf(doc_shift(20)) < 0.001f && fabsf(doc_asc(20) - 0.79f*20) < 0.001f && fabsf(doc_underline(20) - 21) < 0.001f);
+    EXPECT_TRUE(fabsf(text_block_top(0, 100, 60, 0, 1) - 105.5f) < 0.001f);
+    SETTINGS("fontsize=14\nfontfamily=SansSerif");
+    EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS && doc_px() == FONT_W);
+}
+
+APP_TEST(font, only_whole_lines_count_and_the_first_one_wins)
+{
+    static const struct { const char *settings; float size; int fam; } CASE[] = {
+        { "fontsize=18", 18, FAM_SANS }, { "fontsize=12.5", 12.5f, FAM_SANS }, { "fontsize=18 // big", 18, FAM_SANS },
+        { "// fontsize=18", 14, FAM_SANS }, { " fontsize=18", 14, FAM_SANS }, { "fontsize=18px", 14, FAM_SANS },
+        { "fontsize=", 14, FAM_SANS }, { "fontsize=abc", 14, FAM_SANS }, { "see fontsize=18", 14, FAM_SANS },
+        { "fontsize=20\nfontsize=30", 20, FAM_SANS }, { "fontsize=bad\nfontsize=30", 30, FAM_SANS },
+        { "fontsize=1", 4, FAM_SANS }, { "fontsize=5000", 100, FAM_SANS },
+        { "fontfamily=Monospaced", 14, FAM_MONO }, { "fontfamily=Serif", 14, FAM_SERIF }, { "fontfamily=SansSerif", 14, FAM_SANS },
+        { "fontfamily=Monospaced //code", 14, FAM_MONO }, { "// fontfamily=Serif", 14, FAM_SANS },
+        { "fontfamily=monospaced", 14, FAM_SANS }, { "fontfamily=Comic", 14, FAM_SANS },        /* the names must be exact */
+        { "fontfamily=Comic\nfontfamily=Serif", 14, FAM_SANS },                                  /* UMLet takes the first such line */
+        { "notes\n\nfontfamily=Serif\nfontsize=10\nmore", 10, FAM_SERIF } };
+    int i;
+    for (i = 0; i < (int)(sizeof CASE/sizeof CASE[0]); i++) {
+        SETTINGS(CASE[i].settings);
+        EXPECT_TRUE_MSG(fabsf(doc_k() - CASE[i].size/14.0f) < 0.001f, CASE[i].settings);
+        EXPECT_TRUE_MSG(doc_family() == CASE[i].fam, CASE[i].settings);
+    }
+}
+
+APP_TEST(font, size_scales_text_but_not_the_fixed_distances)
+{
+    SETTINGS("fontsize=28");
+    EXPECT_TRUE(fabsf(doc_px() - 2*FONT_W) < 0.001f);
+    EXPECT_TRUE(fabsf(doc_hmax() - 2*(LINE_H - 3)) < 0.001f && fabsf(doc_line() - (2*(LINE_H - 3) + 3)) < 0.001f);  /* UMLet: height + 3 */
+    EXPECT_TRUE(fabsf(text_block_top(0, 0, 200, 0, 1) - (5.5f + (LINE_H - 3 - FONT_W*0.8103f))) < 0.001f);
+    EXPECT_TRUE(fabsf(text_block_top(2, 0, 200, 40, 1) - (200 - 40 - 2*(LINE_H - 3)/4)) < 0.001f);
+}
+
+APP_TEST(font, follows_undo_tabs_and_not_the_palette)
+{
+    undo_reset();
+    SETTINGS("fontfamily=Monospaced\nfontsize=21"); touch(); undo_commit(UC_ACTION, 5);
+    EXPECT_TRUE(doc_family() == FAM_MONO && doc_k() == 1.5f);
+    style_default = true;  EXPECT_TRUE(doc_family() == FAM_SANS && doc_k() == 1.0f);  style_default = false;     /* palette thumbnails */
+    ASSERT_TRUE(tab_add_empty());
+    EXPECT_TRUE(doc_family() == FAM_SANS && doc_k() == 1.0f);                           /* another diagram, its own settings */
+    tab_switch(0);         EXPECT_TRUE(doc_family() == FAM_MONO && doc_k() == 1.5f);
+    do_undo(6);            EXPECT_TRUE(doc_family() == FAM_SANS && doc_k() == 1.0f);
+    do_redo(7);            EXPECT_TRUE(doc_family() == FAM_MONO && doc_k() == 1.5f);
+}

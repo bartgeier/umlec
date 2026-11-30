@@ -53,7 +53,7 @@ def main():
     notices = []
     for title, path in (("raylib", ("third_party", "raylib-src", "LICENSE")),
                         ("raygui", ("third_party", "raygui-src", "LICENSE")),
-                        ("Liberation Sans (basis of the embedded font \"cUmlet Sans\")", ("assets", "LICENSE-LiberationSans-OFL.txt"))):
+                        ("Liberation Sans, Serif and Mono (basis of the embedded fonts \"cUmlet Sans\", \"cUmlet Serif\", \"cUmlet Mono\")", ("assets", "LICENSE-LiberationSans-OFL.txt"))):
         notices.append("---- %s ----\n%s" % (title, rd(*path).strip()))
     notice_text = "\n\n".join(notices).replace("*/", "* /")      # keep the comment well-formed
 
@@ -73,7 +73,7 @@ def main():
  *  -Wall -Wextra -pedantic when built from the separate project sources.)
  *
  * Contents: cUmlet application code, raylib 6.5.0 (RGFW backend, audio/models removed, a few patches), raygui,
- * stb_* libraries (public domain / MIT, notices kept inline), and the font "cUmlet Sans".
+ * stb_* libraries (public domain / MIT, notices kept inline), and the fonts "cUmlet Sans", "cUmlet Serif" and "cUmlet Mono".
  *
  * THIRD-PARTY LICENCE NOTICES
  *

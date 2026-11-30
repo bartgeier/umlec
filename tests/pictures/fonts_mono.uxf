@@ -1,0 +1,26 @@
+<diagram program="umlet" version="15.1"><help_text>fontfamily=Monospaced
+fontsize=18</help_text><zoom_level>10</zoom_level><element><id>UMLClass</id><coordinates><x>20</x><y>20</y><w>270</w><h>170</h></coordinates><panel_attributes>Parser
+--
+if (x) {
+    return *p;
+        deeper();
+}
+--
+*bold* line
+*bold*
+/italic/
+_underline_</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLNote</id><coordinates><x>310</x><y>20</y><w>240</w><h>100</h></coordinates><panel_attributes>iiiiiiiiii
+MMMMMMMMMM
+  indented</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLState</id><coordinates><x>310</x><y>140</y><w>240</w><h>110</h></coordinates><panel_attributes>State
+--
+entry: x
+  exit: y</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLUseCase</id><coordinates><x>20</x><y>210</y><w>200</w><h>60</h></coordinates><panel_attributes>Use case</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLActor</id><coordinates><x>240</x><y>210</y><w>60</w><h>100</h></coordinates><panel_attributes>Actor</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLSpecialState</id><coordinates><x>60</x><y>290</y><w>30</w><h>30</h></coordinates><panel_attributes>type=history_deep</panel_attributes><additional_attributes></additional_attributes></element><element><id>UMLClass</id><coordinates><x>580</x><y>20</y><w>170</w><h>100</h></coordinates><panel_attributes>right
+bottom
+halign=right
+valign=bottom</panel_attributes><additional_attributes></additional_attributes></element><element><id>Relation</id><coordinates><x>20</x><y>330</y><w>540</w><h>80</h></coordinates><panel_attributes>lt=&lt;-
+m1=1..*
+m2=0..1
+r1=owner
+r2=items
+middle text
+second line</panel_attributes><additional_attributes>10;40;520;40</additional_attributes></element></diagram>

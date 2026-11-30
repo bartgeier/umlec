@@ -18,7 +18,7 @@
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-#include "font_data.h"                  /* "cUmlet Sans": Liberation Sans subset, SIL OFL 1.1 (see assets/) */
+#include "font_data.h"                  /* "cUmlet Sans / Serif / Mono": Liberation subsets, SIL OFL 1.1 (see assets/) */
 
 #include <ctype.h>
 #include <signal.h>
@@ -751,10 +751,18 @@ static bool save_uxf(const char *path)
 static const int FONT_BUCKETS[] = { 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48, 52, 56, 64 };   /* 17 = element text at 100 % zoom */
 #define NBUCKETS ((int)(sizeof FONT_BUCKETS/sizeof FONT_BUCKETS[0]))
 enum { FS_REGULAR = 0, FS_BOLD = 1, FS_ITALIC = 2, FS_BOLDITALIC = 3 };
-static const unsigned char *const FONT_DATA[4] = { font_ui_ttf, font_ui_bold_ttf, font_ui_italic_ttf, font_ui_bolditalic_ttf };
-static const int FONT_LEN[4] = { sizeof font_ui_ttf, sizeof font_ui_bold_ttf, sizeof font_ui_italic_ttf, sizeof font_ui_bolditalic_ttf };
-static Font fbucket[4][NBUCKETS];
-static bool fbucket_loaded[4][NBUCKETS];
+/* A "face" is family*4 + style (FS_*). Family 0 is the sans-serif that the whole user interface uses. */
+enum { FAM_SANS, FAM_SERIF, FAM_MONO, NFACES = 12 };
+static const unsigned char *const FONT_DATA[NFACES] = {
+    font_ui_ttf, font_ui_bold_ttf, font_ui_italic_ttf, font_ui_bolditalic_ttf,
+    font_serif_ttf, font_serif_bold_ttf, font_serif_italic_ttf, font_serif_bolditalic_ttf,
+    font_mono_ttf, font_mono_bold_ttf, font_mono_italic_ttf, font_mono_bolditalic_ttf };
+static const int FONT_LEN[NFACES] = {
+    sizeof font_ui_ttf, sizeof font_ui_bold_ttf, sizeof font_ui_italic_ttf, sizeof font_ui_bolditalic_ttf,
+    sizeof font_serif_ttf, sizeof font_serif_bold_ttf, sizeof font_serif_italic_ttf, sizeof font_serif_bolditalic_ttf,
+    sizeof font_mono_ttf, sizeof font_mono_bold_ttf, sizeof font_mono_italic_ttf, sizeof font_mono_bolditalic_ttf };
+static Font fbucket[NFACES][NBUCKETS];
+static bool fbucket_loaded[NFACES][NBUCKETS];
 static signed char px_to_bucket[130];                 /* pixel size (rounded) -> nearest bucket index */
 static bool pxtab_ready = false;
 static bool font_ok = true;
@@ -800,7 +808,7 @@ static Font font_at_style(float px, int style)
         if (!font_cps) font_codepoints();
         f = LoadFontFromMemory(".ttf", FONT_DATA[style], FONT_LEN[style], FONT_BUCKETS[bi], font_cps, font_ncp);
         if (f.texture.id == 0 || f.glyphCount == 0) {
-            if (style != FS_REGULAR) return font_at_style(px, FS_REGULAR);       /* a missing style falls back to regular */
+            if (style != FS_REGULAR) return font_at_style(px, style % 4 ? style - style % 4 : FS_REGULAR);   /* fall back: regular of the family, then sans */
             font_ok = false; return GetFontDefault();
         }
         SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
@@ -818,6 +826,67 @@ static void text_draw_s(const char *s, Vector2 pos, float px, Color c, int style
 static float text_w_s(const char *s, float px, int style) { return MeasureTextEx(font_at_style(px, style), s, px, font_spacing(px)).x; }
 static void text_draw(const char *s, Vector2 pos, float px, Color c) { text_draw_s(s, pos, px, c, FS_REGULAR); }
 static float text_w(const char *s, float px) { return text_w_s(s, px, FS_REGULAR); }
+
+/* ---- the font of the diagram: `fontsize=` and `fontfamily=` in the file settings, as UMLet reads them ----
+ * Only whole lines count (a line starting with // or a blank is something else), the first such line decides; families are exactly
+ * SansSerif, Serif, Monospaced. Defaults SansSerif 14. All measures of element text follow from these (UMLet: the text height scales,
+ * the extra 3 units between lines and the distances to borders and dividers do not). */
+#define FONT_DEFAULT_SIZE 14.0f
+/* Liberation's metrics: (ascender - descender)/em and the ascender's share of that. Glyphs are sized by the first, placed by the second. */
+static const float FAM_TALL[3] = { 1.1172f, 1.1074f, 1.1328f }, FAM_RISE[3] = { 0.8103f, 0.8047f, 0.7349f };
+static bool style_default = false;                    /* palette thumbnails use the default font whatever the open file says */
+
+static void file_font_parse(Elem *h)
+{
+    const char *p = h->text;
+    float size = FONT_DEFAULT_SIZE;
+    int fam = FAM_SANS;
+    bool got_size = false, got_fam = false;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        int len = nl ? (int)(nl - p) : (int)strlen(p);
+        if (!got_size && len > 9 && !strncmp(p, "fontsize=", 9)) {
+            int i = 9, digits = i;
+            while (i < len && p[i] >= '0' && p[i] <= '9') i++;
+            if (i > digits && i + 1 < len && p[i] == '.' && p[i + 1] >= '0' && p[i + 1] <= '9') { i++; while (i < len && p[i] >= '0' && p[i] <= '9') i++; }
+            if (i > digits && (i == len || p[i] == ' ')) { size = (float)atof(p + 9); got_size = true; }
+        }
+        if (!got_fam && len > 11 && !strncmp(p, "fontfamily=", 11)) {
+            static const char *NAME[3] = { "SansSerif", "Serif", "Monospaced" };
+            int i = 11, k;
+            while (i < len && (p[i] == '_' || (p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'z') || (p[i] >= 'A' && p[i] <= 'Z'))) i++;
+            if (i > 11) {
+                got_fam = true;
+                for (k = 0; k < 3; k++) if ((int)strlen(NAME[k]) == i - 11 && !strncmp(p + 11, NAME[k], (size_t)(i - 11))) fam = k;
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    h->lw = clampf(size, 4.0f, 100.0f);               /* cached in the settings' Elem; `parsed` is cleared by every change of its text */
+    h->halign = fam;
+    h->parsed = true;
+}
+static float doc_k(void)                              /* font size relative to the default */
+{
+    Elem *h;
+    if (style_default) return 1.0f;
+    h = help_doc();
+    if (!h->parsed) file_font_parse(h);
+    return h->lw/FONT_DEFAULT_SIZE;
+}
+static int doc_family(void) { (void)doc_k(); return style_default ? FAM_SANS : help.halign; }
+static float doc_px(void) { int f = doc_family(); return FONT_W*doc_k()*FAM_TALL[f]/FAM_TALL[FAM_SANS]; }     /* glyph size, world units */
+static float doc_hmax(void) { return (LINE_H - 3.0f)*doc_k(); }                                                /* UMLet's textHeightMax */
+static float doc_line(void) { return doc_hmax() + 3.0f; }                                                      /* line pitch */
+/* element text of size `px`: how far to move it down so its baseline is where the sans-serif's would be (0 for sans) */
+static float doc_shift(float px) { int f = doc_family(); return px*(FAM_RISE[FAM_SANS]*FAM_TALL[FAM_SANS]/FAM_TALL[f] - FAM_RISE[f]); }
+/* from a baseline to the top of the text box (calibrated for the sans-serif: 0.79 of the size) */
+static float doc_asc(float px) { int f = doc_family(); return px*(FAM_RISE[f] - (FAM_RISE[FAM_SANS] - 0.79f)*FAM_TALL[FAM_SANS]/FAM_TALL[f]); }
+/* from the top of the (shifted) text box to the underline: the same distance below the baseline in every family (sans: size + 1) */
+static float doc_underline(float px) { int f = doc_family(); return px*(FAM_RISE[f] + (1.0f - FAM_RISE[FAM_SANS])*FAM_TALL[FAM_SANS]/FAM_TALL[f]) + 1; }
+static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int style) { text_draw_s(s, pos, px, c, doc_family()*4 + style); }
+static float doc_text_w(const char *s, float px, int style) { return text_w_s(s, px, doc_family()*4 + style); }
 
 /* ---- strokes: `line_mul` thickens everything for exports at scale > 1 ---- */
 static float line_mul = 1.0f;
@@ -897,11 +966,12 @@ static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float 
     if (!n) return;
     memcpy(buf, e->text + l->off, n); buf[n] = 0;
     style = (l->bold ? FS_BOLD : 0) | (l->italic ? FS_ITALIC : 0);
-    if (align || l->underline) mw = text_w_s(buf, size, style);
+    if (align || l->underline) mw = doc_text_w(buf, size, style);
+    y += doc_shift(size);
     if (align == 1) tx = x0 + (w - mw)/2;
     else if (align == 2) tx = x0 + w - mw - 6.0f*cam.zoom;
-    text_draw_s(buf, (Vector2){ tx, y }, size, e->fg, style);
-    if (l->underline) hline((Vector2){ tx, y + size + 1 }, (Vector2){ tx + mw, y + size + 1 }, e->fg);
+    doc_text_draw(buf, (Vector2){ tx, y }, size, e->fg, style);
+    if (l->underline) hline((Vector2){ tx, y + doc_underline(size) }, (Vector2){ tx + mw, y + doc_underline(size) }, e->fg);
 }
 
 static const Color SELC = { 0, 120, 255, 255 };
@@ -1028,10 +1098,10 @@ static void draw_special(const Elem *e, Rectangle r)
         break; }
     case ST_HISTORY: case ST_HISTORY_DEEP: {                          /* UMLet: a bold H (shallow) or H* (deep) in the circle */
         const char *t = e->stype == ST_HISTORY ? "H" : "H*";
-        float size = FONT_W*cam.zoom;
+        float size = doc_px()*cam.zoom;
         circle_outline(cx, cy, rad, e->fg);
         if (cam.zoom >= LOD_TEXT)                                     /* centred on the capital: baseline 0.36 below the middle */
-            text_draw_s(t, (Vector2){ cx - text_w_s(t, size, FS_BOLD)/2, cy + 0.36f*size - 0.79f*size }, size, e->fg, FS_BOLD);
+            doc_text_draw(t, (Vector2){ cx - doc_text_w(t, size, FS_BOLD)/2, cy + 0.36f*size - doc_asc(size) }, size, e->fg, FS_BOLD);
         break; }
     default:
         circle_outline(cx, cy, rad, e->fg);
@@ -1042,7 +1112,7 @@ static void draw_special(const Elem *e, Rectangle r)
 static void draw_actor(const Elem *e, Rectangle r)
 {
     float z = cam.zoom, cx = r.x + r.width/2;
-    float fh = r.height - ((z >= LOD_TEXT) ? (LINE_H + 2)*z : 0);      /* figure height */
+    float fh = r.height - ((z >= LOD_TEXT) ? (doc_line() + 2)*z : 0);   /* figure height */
     float hr = fh*0.12f, hy = r.y + hr + 1, hip = r.y + fh*0.62f, arm = r.y + fh*0.38f, aw = fh*0.28f;
     circle_outline(cx, hy, hr, e->fg);
     hline((Vector2){ cx, hy + hr }, (Vector2){ cx, hip }, e->fg);
@@ -1052,7 +1122,7 @@ static void draw_actor(const Elem *e, Rectangle r)
     if (z >= LOD_TEXT) {
         int i;
         for (i = 0; i < e->nln; i++)
-            if (!e->ln[i].divider) { draw_text_line(e, &e->ln[i], r.x, r.width, r.y + fh + 2*z, FONT_W*z, 1); break; }
+            if (!e->ln[i].divider) { draw_text_line(e, &e->ln[i], r.x, r.width, r.y + fh + 2*z, doc_px()*z, 1); break; }
     }
 }
 
@@ -1061,7 +1131,7 @@ static void draw_actor(const Elem *e, Rectangle r)
  * on a vertical stretch the block starts 4 units to the right and is centred vertically. */
 static void draw_relation_text(const Elem *e)
 {
-    float z = cam.zoom, total = 0, half, acc = 0, cx = 0, cy = 0, size = FONT_W*z, pitch = LINE_H*z, asc = 0.79f*size;
+    float z = cam.zoom, total = 0, half, acc = 0, cx = 0, cy = 0, size = doc_px()*z, pitch = doc_line()*z, asc = doc_asc(size);
     int i, k, nlines = 0, horizontal = 1, style;
     for (i = 0; i + 1 < e->npts; i++) {
         float dx = e->pts[i + 1].x - e->pts[i].x, dy = e->pts[i + 1].y - e->pts[i].y;
@@ -1088,7 +1158,7 @@ static void draw_relation_text(const Elem *e)
         if (l->divider || !n) { if (!l->divider) k++; continue; }
         memcpy(buf, e->text + l->off, n); buf[n] = 0;
         style = (l->bold ? FS_BOLD : 0) | (l->italic ? FS_ITALIC : 0);
-        w = text_w_s(buf, size, style);
+        w = doc_text_w(buf, size, style);
         if (horizontal) { bx = (sxf(cx) - w/2); by = syf(cy) + (float)k*pitch - 4.0f*z; }
         else            { bx = sxf(cx) + 4.0f*z; by = syf(cy) + (float)k*pitch - (float)nlines*pitch/2 + pitch; }
         if (e->cbase) {                                                          /* cbase=: u d r l put the text beside the middle of the line */
@@ -1099,7 +1169,7 @@ static void draw_relation_text(const Elem *e)
             if (e->cbase & 2) by = syf(cy) + (float)k*pitch + 4.0f*z + pitch;
         }
         bx += (float)e->epx[4]*z; by += (float)e->epy[4]*z;
-        text_draw_s(buf, (Vector2){ bx, by - asc }, size, e->fg, style);       /* (bx,by) is the left end of the BASELINE */
+        doc_text_draw(buf, (Vector2){ bx, by - asc }, size, e->fg, style);     /* (bx,by) is the left end of the BASELINE */
         k++;
     }
 }
@@ -1109,8 +1179,8 @@ static void draw_relation_text(const Elem *e)
  * starts a new line. Directions follow UMLet's angle test (quadrants of 90 degrees around the segment).
  * Returns the left end of the BASELINE of line `ln` (of `lines`) of end text `slot` (0 m1, 1 m2, 2 r1, 3 r2) in world units;
  * `w` is the width of that line. TEXT_HMAX/TEXT_HSP are UMLet's textHeightMax and ...WithSpace (= max + 3). */
-#define TEXT_HSP  LINE_H
-#define TEXT_HMAX (LINE_H - 3.0f)
+#define TEXT_HSP  doc_line()
+#define TEXT_HMAX doc_hmax()
 static bool end_text_pos(const Elem *e, int slot, int ln, int lines, float w, float *tx, float *ty)
 {
     bool start = slot == 0 || slot == 2, role = slot >= 2;
@@ -1140,7 +1210,7 @@ static bool end_text_pos(const Elem *e, int slot, int ln, int lines, float w, fl
 /* Draws the end texts and/or adds their rectangles (world units) to *ext. */
 static void end_texts_run(const Elem *e, bool draw, Rectangle *ext)
 {
-    float z = cam.zoom, size = FONT_W*z, asc = 0.79f*size;
+    float z = cam.zoom, size = doc_px()*z, asc = doc_asc(size);
     int slot;
     for (slot = 0; slot < 4; slot++) {
         int lines = 1, ln, i;
@@ -1155,9 +1225,9 @@ static void end_texts_run(const Elem *e, bool draw, Rectangle *ext)
             while (n > 0 && (buf[n - 1] == ' ' || buf[n - 1] == '\t')) buf[--n] = 0;        /* UMLet measures the trimmed text */
             { int lead = 0; while (buf[lead] == ' ' || buf[lead] == '\t') lead++; if (lead) { memmove(buf, buf + lead, (size_t)(n - lead + 1)); n -= lead; } }
             if (!n) continue;
-            w = text_w(buf, size)/z;
+            w = doc_text_w(buf, size, FS_REGULAR)/z;
             if (!end_text_pos(e, slot, ln, lines, w, &tx, &ty)) continue;
-            if (draw) text_draw(buf, (Vector2){ sxf(tx), syf(ty) - asc }, size, e->fg);
+            if (draw) doc_text_draw(buf, (Vector2){ sxf(tx), syf(ty) - asc }, size, e->fg, FS_REGULAR);
             if (ext) {
                 float x1 = fmaxf(ext->x + ext->width, tx + w), y1 = fmaxf(ext->y + ext->height, ty + 4.0f);
                 ext->x = fminf(ext->x, tx); ext->y = fminf(ext->y, ty - TEXT_HMAX);
@@ -1184,8 +1254,8 @@ static Rectangle elem_extent(Elem *e)
 static float text_block_top(int valign, float ry, float rh, float total, float z)
 {
     if (valign == 1) return ry + (rh - total)/2;
-    if (valign == 2) return ry + rh - total - (LINE_H - 3.0f)/4.0f*z;
-    return ry + 5.5f*z;
+    if (valign == 2) return ry + rh - total - doc_hmax()/4.0f*z;
+    return ry + (5.5f + (LINE_H - 3.0f - FONT_W*FAM_RISE[FAM_SANS])*(doc_k() - 1.0f))*z;     /* the first baseline moves down with Hmax */
 }
 
 static void draw_elem(Elem *e)
@@ -1267,7 +1337,7 @@ static void draw_elem(Elem *e)
             /* Layout measured against UMLet's own export: the first line starts 5.5 units below the top; a "--" divider
              * is drawn 3 units below the line above it and leaves 5 units; a "--" with nothing above it draws NO line
              * and just leaves 10 units. */
-            float size = FONT_W*z, lh = LINE_H*z, y = ry + 5.5f*z;
+            float size = doc_px()*z, lh = doc_line()*z, y = text_block_top(0, ry, rh, 0, z);
             int i, section = 0, seen_text = 0;
             if (e->valign != 0) {                                                 /* valign=center / bottom (UMLet's TextPrintFacet) */
                 float total = 0;
@@ -2371,6 +2441,7 @@ static void draw_palette(int W, int H)
     DrawRectangleRec(pr, WHITE);
     DrawRectangleLinesEx(pr, 1, GRAY);
     BeginScissorMode((int)pr.x, (int)pr.y, (int)pr.width, (int)pr.height);
+    style_default = true;
     for (i = 0; i < p->n; i++) {
         float cx = pr.x + (float)(i % 2)*cw, cy = pr.y + (float)(i/2)*PAL_CELL_H - pal_scroll;
         Elem *e = (Elem *)&p->it[i].e;
@@ -2389,6 +2460,7 @@ static void draw_palette(int W, int H)
         lw = text_w(p->it[i].name, 12);
         text_draw(p->it[i].name, (Vector2){ cx + (cw - lw)/2, cy + PAL_CELL_H - 17 }, 12, DARKGRAY);
     }
+    style_default = false;
     EndScissorMode();
     cam.x = save_x; cam.y = save_y; cam.zoom = save_z;
 }
