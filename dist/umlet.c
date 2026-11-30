@@ -22238,22 +22238,6 @@ static void duplicate_selected(void)
     touch(); dirty = true;
 }
 
-static int new_element(int W, int H, int type)
-{
-    float cx = snap(cam.x + ((float)(W - PANEL_W)/2)/cam.zoom - 60), cy = snap(cam.y + ((float)(H + TB_H)/2)/cam.zoom - 40);
-    int i;
-    sel_clear();
-    if (type == 0) i = elem_add("UMLClass", cx, cy, 140, 90, "ClassName\n--\n-field: int\n--\n+method(): void", -1);
-    else if (type == 1) i = elem_add("UMLNote", cx, cy, 120, 60, "Note", -1);
-    else {
-        i = elem_add("Relation", cx, cy, 120, 20, "lt=<-", 5);
-        parse_pts(&E[i], "10;10;110;10");
-    }
-    E[i].sel = true;
-    touch(); dirty = true;
-    return i;
-}
-
 /* ------------------------------------------------------- properties editor */
 
 static bool ed_focus = false;
@@ -23001,17 +22985,6 @@ static void draw_panel(int W, int H)
             cx = ed.x + 4 + text_w(buf, ED_FS);
             DrawRectangle((int)cx, (int)(ed.y + 4 + l*ED_LH), 2, (int)ED_LH - 2, BLACK);
         }
-        if (sc == 0 && e->tlen == 0 && !ed_focus) {          /* no file settings yet: the key help sits in the empty box */
-            const char *keys = "Arrow: drag line = joint, dbl-click joint = del\n"
-                               "Drag element  move   Space+drag  pan\n"
-                               "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
-                               "Wheel  scroll      Ctrl+Wheel  zoom\n"
-                               "Ctrl/Shift+click  add     Dbl-click  copy\n"
-                               "Ctrl+C / X / V    Ctrl+Z / Y    Ctrl+D\n"
-                               "Del  delete   Ctrl+S  save   Ctrl+E  PNG\n"
-                               "F  fit view    drop a .uxf to open\n";
-            text_draw(keys, (Vector2){ ed.x + 4, ed.y + 3 }, 13, (Color){ 140, 140, 140, 255 });
-        }
         EndScissorMode();
         if (sc == 1) text_draw(e->id, (Vector2){ (float)(W - PANEL_W + 140), (float)(TB_H + pal_h(H) + 12) }, 14, GRAY);
     } else {
@@ -23053,6 +23026,9 @@ static struct {
 static struct { int kind; char text[400]; int after; char after_path[1024]; char path[1024]; } mbox;
 static char last_dir[1024] = "";           /* the folder used last (this session) */
 static bool file_menu_open = false;
+static bool ctx_open = false;                           /* the right-click menu */
+static bool help_menu_open = false, help_open = false;    /* the Help menu under its button; the table of keys and mouse actions */
+static bool help_fresh = false;                          /* the table was opened in this frame: that click must not close it */
 
 /* ---- paths: '/' separators everywhere, absolute and canonical ---- */
 static void path_slashes(char *p) { for (; *p; p++) if (*p == '\\') *p = '/'; }
@@ -23697,6 +23673,110 @@ static void menu_draw(double now)
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) file_menu_open = false;
 }
 
+/* ---- Help: a menu with one entry, which shows the table of keys and mouse actions ---- */
+static void help_show(bool on)
+{
+    if (on == help_open) return;
+    help_open = on; help_fresh = on;
+    if (on) { help_menu_open = false; file_menu_open = false; ctx_open = false; }
+    TRACE(on ? "help.open" : "help.close", "table=keys");
+    dirty = true;
+}
+static void help_menu_draw(void)
+{
+    Rectangle fb = { 280, 7, 62, 30 };
+    Rectangle mr = { 280, (float)TOOL_H, 260, 38 };
+    Rectangle row = { mr.x + 4, mr.y + 4, mr.width - 8, 30 };
+    Vector2 m = GetMousePosition();
+    bool hover = CheckCollisionPointRec(m, row), lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
+    DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
+    if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
+    text_draw("Keyboard and mouse", (Vector2){ row.x + 10, row.y + 5 }, 18, BLACK);
+    text_draw("F1", (Vector2){ row.x + row.width - text_w("F1", 15) - 10, row.y + 7 }, 15, GRAY);
+    if (hover && lp) { TRACE("menu.choose", "menu=help item=\"Keyboard and mouse\""); help_show(true); return; }
+    if (IsKeyPressed(KEY_ESCAPE)) help_menu_open = false;
+    else if (lp && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) help_menu_open = false;
+}
+/* { action, how }; a NULL `how` is a heading. The table has two columns: the second starts at the heading "Arrows". */
+static const char *const HELP[][2] = {
+    { "Sheet", NULL },
+    { "Move the sheet", "drag the empty sheet, Space+drag, right drag" },
+    { "Scroll", "wheel (Shift: sideways), scroll bars" },
+    { "Zoom", "Ctrl+wheel" },
+    { "Fit the diagram", "F" },
+    { "Selecting", NULL },
+    { "Select", "click an element" },
+    { "Deselect", "click the empty sheet, Esc" },
+    { "Add to the selection", "Ctrl or Shift + click" },
+    { "Selection rectangle", "Ctrl+drag: \xe2\x86\x92 inside, \xe2\x86\x90 touching" },
+    { "Select all", "Ctrl+A" },
+    { "Graphics", NULL },
+    { "Place one", "palette: double-click, or drag it" },
+    { "Copy one", "double-click it, Ctrl+D" },
+    { "Move", "drag, arrow keys" },
+    { "Resize", "drag a square handle" },
+    { "Delete", "Del, Backspace" },
+    { "Layer up / down", "right-click the element" },
+    { "Copy / cut / paste", "Ctrl+C / X / V" },
+    { "Undo / redo", "Ctrl+Z / Ctrl+Y" },
+    { "Arrows", NULL },
+    { "New joint", "drag the line" },
+    { "Remove a joint", "double-click it" },
+    { "Move one end", "drag its end" },
+    { "Move the whole arrow", "drag the middle square" },
+    { "Files and tabs", NULL },
+    { "New / open", "Ctrl+N / Ctrl+O, drop a .uxf file" },
+    { "Save / save as", "Ctrl+S / Ctrl+Shift+S" },
+    { "Export PNG / 2x", "Ctrl+E / Ctrl+Shift+E" },
+    { "Close the tab", "Ctrl+W, middle-click" },
+    { "Next / previous tab", "Ctrl+Tab / Ctrl+Shift+Tab" },
+    { "Copy tab name or path", "right-click the tab" },
+    { "Text box (right side)", NULL },
+    { "File settings", "click the empty sheet, then the box" },
+    { "Font of the diagram", "fontsize=14   fontfamily=Monospaced" },
+    { "Select text", "drag, double / triple click, Shift+arrows" },
+    { "By words", "Ctrl+arrows, Ctrl+Backspace" },
+    { "Leave the box", "Esc" },
+    { "This help", "F1" } };
+#define HELP_N ((int)(sizeof HELP/sizeof HELP[0]))
+static void help_draw(int W, int H)
+{
+    float pw = fminf(900, (float)W - 20), rows, rh, fs, ph, x, y, col;
+    Rectangle p, ok;
+    Vector2 m = GetMousePosition();
+    int i, split = 0, c = 0, r = 0;
+    for (i = 0; i < HELP_N; i++) if (!HELP[i][1] && !strcmp(HELP[i][0], "Arrows")) split = i;
+    rows = (float)(split > HELP_N - split ? split : HELP_N - split);
+    rh = clampf(((float)H - 110)/rows, 14, 23);                       /* closer lines in a low window */
+    fs = fminf(16, rh - 2);
+    ph = rows*rh + 96;
+    p = (Rectangle){ ((float)W - pw)/2, fmaxf(4, ((float)H - ph)/2), pw, ph };
+    ok = (Rectangle){ p.x + p.width - 100, p.y + p.height - 40, 88, 30 };
+    DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
+    DrawRectangleRec(p, (Color){ 252, 252, 252, 255 });
+    DrawRectangleLinesEx(p, 1, (Color){ 100, 100, 100, 255 });
+    text_draw("Keyboard and mouse", (Vector2){ p.x + 16, p.y + 12 }, 22, BLACK);
+    col = (p.width - 24)/2;
+    for (i = 0; i < HELP_N; i++, r++) {
+        if (i == split) { c = 1; r = 0; }
+        x = p.x + 16 + (float)c*col; y = p.y + 48 + (float)r*rh;
+        if (!HELP[i][1]) {
+            text_draw_s(HELP[i][0], (Vector2){ x, y }, fs, (Color){ 0, 90, 190, 255 }, FS_BOLD);
+            DrawLine((int)x, (int)(y + rh - 2), (int)(x + col - 24), (int)(y + rh - 2), (Color){ 215, 215, 215, 255 });
+        } else {
+            text_draw(HELP[i][0], (Vector2){ x, y }, fs, BLACK);
+            text_draw(HELP[i][1], (Vector2){ x + col*0.37f, y }, fs, (Color){ 70, 70, 70, 255 });
+        }
+    }
+    DrawRectangleRec(ok, CheckCollisionPointRec(m, ok) ? (Color){ 200, 220, 255, 255 } : (Color){ 225, 225, 225, 255 });
+    DrawRectangleLinesEx(ok, 1, (Color){ 110, 110, 110, 255 });
+    text_draw("Close", (Vector2){ ok.x + (ok.width - text_w("Close", 18))/2, ok.y + 6 }, 18, BLACK);
+    if (help_fresh) { help_fresh = false; return; }
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) ||
+        (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (CheckCollisionPointRec(m, ok) || !CheckCollisionPointRec(m, p)))) help_show(false);
+}
+
 /* ------------------------------------------------------- right-click menu */
 
 /* UMLet keeps the layer of an element in a `layer=N` line of its text; the right-click menu raises / lowers it.
@@ -23726,7 +23806,6 @@ static void elem_set_layer(Elem *e, int layer)
     text_set(e, out, n);
     free(out);
 }
-static bool ctx_open = false;
 static bool ctx_fresh = false;             /* the menu was opened by a mouse PRESS in this very frame: that press must not close it again */
 static int ctx_kind = 0, ctx_tab = 0;      /* 0: the layer menu of the selected elements; 1: the menu of tab `ctx_tab` (copy its name / path) */
 static Vector2 ctx_pos;
@@ -23895,7 +23974,7 @@ static void sb_draw(int W, int H)
 {
     SbAxis ax[2];
     Vector2 m = GetMousePosition();
-    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open;
+    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open && !help_menu_open && !help_open;
     int k;
     sb_axes(W, H, &ax[0], &ax[1]);
     DrawRectangle(W - PANEL_W - SB_W, H - SB_W, SB_W, SB_W, (Color){ 226, 226, 226, 255 });
@@ -23959,7 +24038,7 @@ static void tabs_draw(int W)
 {
     TabBox tb[MAX_TABS]; Rectangle plus;
     Vector2 m = GetMousePosition();
-    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open;
+    bool live = dlg.mode == DLG_NONE && mbox.kind == MSG_NONE && !file_menu_open && !help_menu_open && !help_open;
     int i;
     DrawRectangle(0, TOOL_H, W, TAB_H, (Color){ 222, 222, 222, 255 });
     tab_layout(W, tb, &plus);
@@ -24158,7 +24237,7 @@ enum { DM_NONE, DM_PAN, DM_MOVE, DM_RESIZE, DM_PT, DM_RUBBER, DM_JOINT };   /* D
 static void trace_watch(int drag, int W, int H)
 {
     static const char *DRAG[] = { "none", "pan", "move", "resize", "point", "rubber", "joint" };
-    static struct { int w, h, tab, n, sel, drag, ctx, fmenu, dlg, edf, ea, eb, mod; unsigned first; float x, y, z; } was;
+    static struct { int w, h, tab, n, sel, drag, ctx, fmenu, hmenu, dlg, edf, ea, eb, mod; unsigned first; float x, y, z; } was;
     static bool init = false;
     int i, n = 0, a = -1, b = -1; unsigned first = 0;
     const Elem *fe = NULL;
@@ -24180,10 +24259,11 @@ static void trace_watch(int drag, int W, int H)
     if (a != was.ea || b != was.eb) { if (a >= 0) TRACE("editor.select", "from=%d to=%d", a, b); else TRACE("editor.select", "none"); }
     if (was.ctx && !ctx_open) TRACE("menu.close", "kind=%s", was.ctx == 2 ? "tab" : "layer");
     if (was.fmenu && !file_menu_open) TRACE("menu.close", "kind=file");
+    if (was.hmenu && !help_menu_open) TRACE("menu.close", "kind=help");
     if (was.dlg && dlg.mode == DLG_NONE) TRACE("dialog.close", "mode=%s", was.dlg == DLG_SAVE ? "save" : "open");
     if (!drag && (cam.x != was.x || cam.y != was.y || cam.zoom != was.z)) { TRACE("view", "x=%.1f y=%.1f zoom=%.3f", cam.x, cam.y, cam.zoom); was.x = cam.x; was.y = cam.y; was.z = cam.zoom; }
     was.w = W; was.h = H; was.tab = cur_tab; was.n = nE; was.sel = n; was.first = first; was.drag = drag; was.mod = modified;
-    was.edf = ed_focus; was.ea = a; was.eb = b; was.ctx = ctx_open ? (ctx_kind == 1 ? 2 : 1) : 0; was.fmenu = file_menu_open; was.dlg = dlg.mode;
+    was.edf = ed_focus; was.ea = a; was.eb = b; was.ctx = ctx_open ? (ctx_kind == 1 ? 2 : 1) : 0; was.fmenu = file_menu_open; was.hmenu = help_menu_open; was.dlg = dlg.mode;
 }
 
 int main(int argc, char **argv)
@@ -24353,7 +24433,7 @@ int main(int argc, char **argv)
         Vector2 m = GetMousePosition(), wm;
         bool in_canvas, ctrl, shift, extend, act;
         bool modal = dlg.mode != DLG_NONE || mbox.kind != MSG_NONE;      /* a dialog or prompt owns the input */
-        bool modal_in = modal || file_menu_open;                          /* ...or the File menu is open */
+        bool modal_in = modal || file_menu_open || help_menu_open || help_open;      /* ...or a menu or the help table is open */
         int sc;
         win_w = W; win_h = H;
 
@@ -24386,7 +24466,8 @@ int main(int argc, char **argv)
         if (modal) ctx_open = false;
         /* a right click outside the open menu closes it AND goes on to act (menu on the graphic under the pointer), not a second click */
         if (ctx_open && IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && !CheckCollisionPointRec(m, ctx_rect(W, H))) ctx_open = false;
-        if (!modal && !file_menu_open && !ctx_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
+        if (!modal && IsKeyPressed(KEY_F1) && drag == DM_NONE && pal_drag < 0) help_show(!help_open);   /* never in the middle of a drag */
+        if (!modal_in && !ctx_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
         else sb_drag = 0;
         in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag && !ctx_open;
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
@@ -24715,7 +24796,7 @@ int main(int argc, char **argv)
             dirty = true;
         }
 
-        if (file_menu_open || ctx_open || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
+        if (file_menu_open || help_menu_open || help_open || ctx_open || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
         if (dirty || title_dirty || want_export > 0 || drag != DM_NONE || pal_drag >= 0) act = true;
         if (act) { last_activity = GetTime(); shown_fps = GetFPS(); }
         if (dirty) { render_scene(rt, W, H); dirty = false; if (bench) bench_vis += vis_count; }
@@ -24727,32 +24808,28 @@ int main(int argc, char **argv)
         BeginDrawing();
         ClearBackground(WHITE);
         DrawTextureRec(rt.texture, (Rectangle){ 0, 0, (float)rt.texture.width, -(float)rt.texture.height }, (Vector2){ 0, 0 }, WHITE);
-        if (modal) GuiLock(); else GuiUnlock();                       /* raygui widgets below a dialog must not react */
+        if (modal || help_open) GuiLock(); else GuiUnlock();          /* raygui widgets below a dialog must not react */
         draw_panel(W, H);
         draw_palette(W, H);
         sb_draw(W, H);
         DrawRectangle(0, 0, W, TOOL_H, (Color){ 235, 235, 235, 255 });
         tabs_draw(W);
-        if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) { file_menu_open = !file_menu_open; if (file_menu_open) TRACE("menu.open", "kind=file"); }
-        if (GuiButton((Rectangle){ 70, 7, 66, 30 }, "Class")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 0); title_dirty = true; }
-        if (GuiButton((Rectangle){ 140, 7, 62, 30 }, "Note")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 1); title_dirty = true; }
-        if (GuiButton((Rectangle){ 206, 7, 88, 30 }, "Relation")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 2); title_dirty = true; }
-        if (GuiButton((Rectangle){ 298, 7, 50, 30 }, "Del") && sel_count()) { delete_selected(); title_dirty = true; }
-        if (GuiButton((Rectangle){ 352, 7, 62, 30 }, "Save")) save_cmd(ui_now);
-        if (GuiButton((Rectangle){ 418, 7, 60, 30 }, "Fit")) { fit_all(W, H); autofit = true; }
+        if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) { file_menu_open = !file_menu_open; help_menu_open = false; if (file_menu_open) TRACE("menu.open", "kind=file"); }
+        if (GuiButton((Rectangle){ 70, 7, 60, 30 }, "Fit")) { fit_all(W, H); autofit = true; }
         {
             bool cu = can_undo(), cr = can_redo(), pu, pr;
             if (!cu) GuiDisable();
-            pu = GuiButton((Rectangle){ 484, 7, 68, 30 }, "Undo");
+            pu = GuiButton((Rectangle){ 136, 7, 68, 30 }, "Undo");
             if (!cu) GuiEnable();
             if (!cr) GuiDisable();
-            pr = GuiButton((Rectangle){ 556, 7, 68, 30 }, "Redo");
+            pr = GuiButton((Rectangle){ 208, 7, 68, 30 }, "Redo");
             if (!cr) GuiEnable();
             if (pu) { do_undo(GetTime()); title_dirty = true; }
             if (pr) { do_redo(GetTime()); title_dirty = true; }
         }
         text_draw(TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps),
-                  (Vector2){ 636, 14 }, 16, DARKGRAY);
+                  (Vector2){ 356, 14 }, 16, DARKGRAY);
+        if (GuiButton((Rectangle){ 280, 7, 62, 30 }, "Help")) { help_menu_open = !help_menu_open; file_menu_open = false; if (help_menu_open) TRACE("menu.open", "kind=help"); }
         {
             Rectangle dr = { (float)(W - PANEL_W + 10), (float)(TB_H + 6), (float)(PANEL_W - 20), 28 };
             int prev = pal_active;
@@ -24768,7 +24845,9 @@ int main(int argc, char **argv)
             text_draw(status, (Vector2){ 10, (float)(H - 24 - SB_W) }, 18, (Color){ 0, 100, 0, 255 });
         GuiUnlock();
         if (file_menu_open && !modal) menu_draw(ui_now);
+        if (help_menu_open && !modal) help_menu_draw();
         if (ctx_open && !modal) ctx_draw(W, H);
+        if (help_open && !modal) help_draw(W, H);
         if (dlg.mode != DLG_NONE) {                                    /* the dialog; a prompt on top of it blocks it */
             if (mbox.kind != MSG_NONE) GuiLock();
             dlg_draw(W, H, ui_now, mbox.kind == MSG_NONE);

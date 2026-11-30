@@ -235,6 +235,13 @@ scenarios = {
      lambda tmp, out, t: (settings(out) == "ab" and sum("q" in x for x in texts(out)) == 1 and not any("z" in x for x in texts(out)), "settings %r, texts %s" % (settings(out), texts(out)))),
  "file_settings_undo": lambda: run("file_settings_undo", {}, FR, ["click W-300 ed1", "wait 500", "type ab", "wait 700", "key z ctrl", "wait 700"],
      lambda tmp, out, t: proof(tmp, (settings(out) == "", "settings %r" % settings(out)), ("editor.focus", "value=1"), ("undo.commit", "kind=typing"), ("undo.undo",))),
+ # Help: the button opens a menu, the menu (or F1) the table; nothing behind the table reacts
+ "help_button_menu_opens_table": lambda: run("help_button_menu_opens_table", {}, FR, ["click 311 22", "wait 500", "click 400 63", "wait 600", "click 40 700", "wait 600"],
+     lambda tmp, out, t: proof(tmp, (len(texts(out)) == SAMPLE4, "texts %s" % texts(out)), ("menu.open", "kind=help"), ("menu.choose", "menu=help"), ("help.open",), ("help.close",), never=("view", "elements"))),
+ "help_table_blocks_the_sheet": lambda: run("help_table_blocks_the_sheet", {}, FR, ["click 140 174", "wait 500", "key F1", "wait 500", "key Delete", "wait 400", "wheel down", "wait 400"],
+     lambda tmp, out, t: proof(tmp, (len(texts(out)) == SAMPLE4, "texts %s" % texts(out)), ("help.open",), ("input.key", "code=261"), never=("help.close", "view", "elements"))),
+ "help_closes_and_work_goes_on": lambda: run("help_closes_and_work_goes_on", {}, FR, ["key F1", "wait 500", "key Escape", "wait 500", "click 140 174", "wait 500", "key Delete", "wait 600"],
+     lambda tmp, out, t: proof(tmp, (len(texts(out)) == SAMPLE4 - 1, "texts %s" % texts(out)), ("help.open",), ("help.close",))),
 }
 
 # ------------------------------------------------------------------ running them

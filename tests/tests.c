@@ -24,7 +24,7 @@ static void reset_world(void)
     nglue = 0; paste_n = 0; free(clip_buf); clip_buf = NULL;
     ed_anchor = -1; ed_sel_pos = -1; ed_pos = 0; ed_focus = false; ed_drag = false;
     style_default = false;
-    rb_on = false; ctx_open = false; file_menu_open = false; sb_drag = 0; line_mul = 1.0f; export_rect_on = false;
+    rb_on = false; ctx_open = false; file_menu_open = false; help_menu_open = false; help_open = false; sb_drag = 0; line_mul = 1.0f; export_rect_on = false;
     if (trace_f && trace_f != stderr) fclose(trace_f);
     trace_f = NULL;
     doc_free_current();

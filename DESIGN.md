@@ -727,3 +727,10 @@ blank), the first matching line decides; `fontfamily=` exactly `SansSerif`, `Ser
 - Per tab, undoable, immediate while typing. Reference pictures `fonts_mono` / `fonts_serif`; 4 unit tests (`font.*`).
 - NOT verified against UMLet's own rendering with these settings (no reference picture yet). Per-element `fontsize=` is still ignored.
   At very small sizes the letter spacing is uneven (the rasteriser rounds each glyph's advance to whole pixels).
+
+## 32. Smaller toolbar and a Help table (2026-11-30)
+
+Toolbar is now File, Fit, Undo, Redo, Help. Removed Class, Note, Relation (the palette does that), Del (Del key) and Save (File menu,
+Ctrl+S); `new_element()` went with them. Help opens a menu with one entry, "Keyboard and mouse" (also F1): a two-column table (`HELP[]`)
+that replaces the grey key help in the empty File settings box. While it is open nothing behind it reacts; Close, Esc, Enter or a click
+outside closes it. A new shortcut or mouse action needs its line in `HELP[]`.

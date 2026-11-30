@@ -111,17 +111,6 @@ APP_TEST(selection, rubber_band)
     clear_all();
 }
 
-/* the toolbar buttons create complete elements (a wrong hard-coded length once cut the class text to "+method(): vo") */
-APP_TEST(boxes, toolbar_buttons_create_complete_elements)
-{
-    int c = new_element(1280, 800, 0), n = new_element(1280, 800, 1), r = new_element(1280, 800, 2);
-    EXPECT_STREQ(E[c].text, "ClassName\n--\n-field: int\n--\n+method(): void");
-    EXPECT_EQ(E[c].tlen, (int)strlen(E[c].text));
-    EXPECT_STREQ(E[n].text, "Note");
-    EXPECT_STREQ(E[r].text, "lt=<-");
-    EXPECT_EQ(E[r].npts, 2);
-}
-
 /* both history states are read, drawn differently, and offered in the state machine palette */
 APP_TEST(palettes, state_machine_offers_both_history_states)
 {
@@ -187,4 +176,20 @@ APP_TEST(palettes, generic_colors_fill_their_elements)
     EXPECT_TRUE(PAL[gc].it[9].e.bg.r == 0 && PAL[gc].it[9].e.fg.r == 255);                                      /* black with white text */
     EXPECT_TRUE(PAL[gc].it[13].e.bg.r == 0x3c && PAL[gc].it[13].e.bg.g == 0x7a && PAL[gc].it[13].e.bg.b == 0);   /* #3c7a00 */
     EXPECT_TRUE(PAL[gc].it[14].e.bg.a == 255 && PAL[gc].it[14].e.layer == 1);                                   /* opaque, above */
+}
+
+/* the help table has two columns of about equal length, headings and complete rows */
+APP_TEST(help, table_is_complete)
+{
+    int i, split = 0, headings = 0;
+    for (i = 0; i < HELP_N; i++) {
+        EXPECT_TRUE(HELP[i][0] && HELP[i][0][0]);
+        if (!HELP[i][1]) { headings++; if (!strcmp(HELP[i][0], "Arrows")) split = i; }
+        else EXPECT_TRUE(HELP[i][1][0]);
+    }
+    EXPECT_EQ(headings, 6);
+    EXPECT_TRUE(split > 0 && abs(split - (HELP_N - split)) <= 4);       /* the second column starts at "Arrows" */
+    help_show(true);  EXPECT_TRUE(help_open);
+    file_menu_open = true; help_show(false); help_show(true); EXPECT_TRUE(!file_menu_open);     /* opening it closes the menus */
+    help_show(false); EXPECT_TRUE(!help_open);
 }
