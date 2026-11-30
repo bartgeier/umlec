@@ -22,3 +22,89 @@ APP_TEST(uxf, trailing_nul_is_not_part_of_the_text)
     {   int z = elem_add("UMLClass", 0, 0, 10, 10, "A\nB", 4);                                  /* length including the NUL: no NUL stays in the text */
         EXPECT_TRUE(E[z].tlen == 3 && strlen(E[z].text) == 3); clear_all(); }
 }
+
+/* ---- the file settings (<help_text>) ---- */
+static const char *WITH_SETTINGS = "<diagram program=\"umlet\" version=\"15.1\">\r\n"
+    "  <help_text>fontfamily=Monospaced\r\n// a note with &lt;brackets&gt; &amp; \"quotes\"\r\n\r\n  indented</help_text>\r\n"
+    "  <zoom_level>10</zoom_level><element><id>UMLClass</id><coordinates><x>0</x><y>0</y><w>100</w><h>50</h></coordinates>"
+    "<panel_attributes>A</panel_attributes><additional_attributes/></element></diagram>";
+#define SETTINGS_TEXT "fontfamily=Monospaced\n// a note with <brackets> & \"quotes\"\n\n  indented"
+
+APP_TEST(settings, are_loaded_saved_and_reloaded_unchanged)
+{
+    Str s;
+    put_file("umlet_test_settings.uxf", WITH_SETTINGS);
+    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    EXPECT_STREQ(help_doc()->text, SETTINGS_TEXT);                      /* entities decoded, CRLF becomes LF */
+    EXPECT_EQ(nE, 1);
+    s = uxf_to_string(false);
+    EXPECT_TRUE(strstr(s.s, "<help_text>fontfamily=Monospaced\n// a note with &lt;brackets&gt; &amp; \"quotes\"\n\n  indented</help_text>") != NULL);
+    EXPECT_TRUE(strstr(s.s, "<help_text>") < strstr(s.s, "<zoom_level>"));                                /* where UMLet puts it */
+    ASSERT_TRUE(save_uxf("umlet_test_settings.uxf"));
+    free(s.s); clear_all();
+    EXPECT_STREQ(help_doc()->text, "");
+    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    EXPECT_STREQ(help_doc()->text, SETTINGS_TEXT);
+    remove("umlet_test_settings.uxf");
+}
+
+APP_TEST(settings, none_means_no_section_and_opening_clears_old_ones)
+{
+    Str s;
+    text_set(help_doc(), "old", 3);
+    put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><zoom_level>10</zoom_level></diagram>");
+    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    EXPECT_STREQ(help_doc()->text, "");
+    s = uxf_to_string(false);
+    EXPECT_TRUE(strstr(s.s, "help_text") == NULL);
+    free(s.s);
+    put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><help_text/><zoom_level>10</zoom_level></diagram>");
+    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    EXPECT_STREQ(help_doc()->text, "");
+    remove("umlet_test_settings.uxf");
+}
+
+APP_TEST(settings, copy_and_paste_of_elements_leaves_them_alone)
+{
+    text_set(help_doc(), "mine", 4);
+    elem_add("UMLClass", 0, 0, 100, 50, "A", 1); E[0].sel = true;
+    ASSERT_TRUE(clip_store() == 1);
+    EXPECT_TRUE(strstr(clip_buf, "help_text") == NULL);                  /* copied elements do not carry them */
+    EXPECT_EQ(clip_insert(WITH_SETTINGS), 1);                            /* ...and pasting a whole file does not import them */
+    EXPECT_STREQ(help_doc()->text, "mine");
+}
+
+APP_TEST(settings, are_part_of_undo_and_of_the_unsaved_marker)
+{
+    elem_add("UMLClass", 0, 0, 100, 50, "A", 1); undo_reset();
+    text_set(help_doc(), "fontsize=18", 11); touch(); undo_commit(UC_ACTION, 10);
+    EXPECT_TRUE(modified && can_undo());
+    do_undo(11);
+    EXPECT_STREQ(help_doc()->text, "");
+    EXPECT_TRUE(!modified && nE == 1);
+    do_redo(12);
+    EXPECT_STREQ(help_doc()->text, "fontsize=18");
+    EXPECT_TRUE(modified);
+    E[0].x = 40; touch(); undo_commit(UC_ACTION, 20); do_undo(21);        /* undoing something else keeps them */
+    EXPECT_STREQ(help_doc()->text, "fontsize=18");
+}
+
+APP_TEST(settings, every_tab_has_its_own)
+{
+    text_set(help_doc(), "first", 5);
+    ASSERT_TRUE(tab_add_empty());
+    EXPECT_STREQ(help_doc()->text, "");
+    text_set(help_doc(), "second", 6);
+    tab_switch(0); EXPECT_STREQ(help_doc()->text, "first");
+    tab_switch(1); EXPECT_STREQ(help_doc()->text, "second");
+    tab_remove_current(); EXPECT_STREQ(help_doc()->text, "first");
+}
+
+APP_TEST(settings, are_edited_when_nothing_is_selected)
+{
+    int a = elem_add("UMLClass", 0, 0, 100, 50, "A", 1), b = elem_add("UMLClass", 0, 90, 100, 50, "B", 1);
+    EXPECT_TRUE(ed_target() == help_doc());
+    E[a].sel = true;  EXPECT_TRUE(ed_target() == &E[a]);
+    E[b].sel = true;  EXPECT_TRUE(ed_target() == NULL);                  /* several elements: nothing to edit */
+    sel_clear();      EXPECT_TRUE(ed_target() == help_doc());
+}

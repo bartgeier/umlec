@@ -700,3 +700,17 @@ As in UMLet: 14 use cases `bg=<colour>` (red, white, green, light_gray, blue, gr
 magenta, pink, cyan, #3c7a00) in UMLet's two columns, plus "cyan opaque" (`transparency=0`, `layer=1`). 110x40 (UMLet stores 88x32 at
 zoom 8). Written from the list of settings, not copied code. Unit test. UMLet's other generic palettes ("Layers", "Text and Alignment")
 are not provided.
+
+## 30. File settings in the Properties box (2026-11-30)
+
+The user's decision: with nothing selected, the Properties panel shows the diagram's FILE SETTINGS (persistent program settings come later).
+These are UMLet's `<help_text>`: free text with lines such as `fontfamily=` / `fontsize=` and notes.
+- Loaded, saved where UMLet writes it (before `<zoom_level>`; omitted when empty), CR removed, XML entities. Before this change the section
+  was dropped on save (data loss with UMLet files).
+- Edited with the normal property editor: `help` is an `Elem` that is never in `E[]`; `ed_target()` = the one selected element, else
+  (nothing selected) the file settings, else NULL. If the selection changes while the editor has focus, it loses focus (`ed_on_help`), so
+  typing never goes somewhere else. Part of undo (copied into each snapshot), of the unsaved marker, and per tab. Copy / paste of
+  elements neither carries nor changes it.
+- While empty and unfocused, the box shows the key help in grey.
+- NOT yet: the settings have no effect on the drawing (`fontsize=` / `fontfamily=` are stored only).
+- Tests: 6 unit tests (`settings.*`) and 4 UI scenarios (`file_settings_*`).

@@ -12521,6 +12521,11 @@ static Elem *E;
 static int nE, capE;
 static unsigned uid_counter = 0;
 static unsigned z_counter = 0;
+/* The "file settings": UMLet's <help_text> section - free text stored in the diagram file (it can hold lines such as
+ * fontfamily= / fontsize= and notes). Shown and edited in the Properties box while nothing is selected. It is kept in an Elem
+ * only so that the text editor works on it unchanged; it is never part of E[] and never drawn on the sheet. */
+#define HELP_UID 0xFFFFFFFFu
+static Elem help;
 static struct { float x, y, zoom; } cam = { 0, 0, 1 };
 
 static char cur_path[1024] = "";
@@ -12616,6 +12621,12 @@ static void text_remove(Elem *e, int pos, int n)
     e->tlen -= n; e->parsed = false;
 }
 
+static Elem *help_doc(void)
+{
+    if (!help.text) { text_set(&help, "", 0); help.uid = HELP_UID; }
+    return &help;
+}
+
 /* ---- element lifecycle ---- */
 static void classify(Elem *e)
 {
@@ -12658,6 +12669,7 @@ static void clear_all(void)
     order_dirty = true;
     for (i = 0; i < nE; i++) elem_free(&E[i]);
     nE = 0;
+    if (help.text) text_set(&help, "", 0);
 }
 
 static void parse_pts(Elem *e, const char *s)
@@ -13060,6 +13072,16 @@ static bool load_uxf(const char *path)
     if (!strstr(buf, "<diagram")) { free(buf); return false; }
     clear_all();
     uxf_parse(buf, 0, 0, false);
+    {   /* the file settings (pasting elements never touches them, so this is not part of uxf_parse) */
+        int n, i, o = 0;
+        const char *v = find_tag(buf, buf + strlen(buf), "help_text", &n);
+        if (v) {
+            char *t = xml_unescape(v, n);
+            for (i = 0; t[i]; i++) if (t[i] != '\r') t[o++] = t[i];
+            text_set(help_doc(), t, o);
+            free(t);
+        }
+    }
     free(buf);
     snprintf(cur_path, sizeof cur_path, "%s", path);
     modified = false;
@@ -13111,7 +13133,13 @@ static Str uxf_to_string(bool only_selected)
     int i, k, zk;
     str_put(&b, "", 0);
     str_printf(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-    str_printf(&b, "<diagram program=\"umlet\" version=\"15.1\">\n  <zoom_level>10</zoom_level>\n");
+    str_printf(&b, "<diagram program=\"umlet\" version=\"15.1\">\n");
+    if (!only_selected && help_doc()->tlen > 0) {                          /* file settings, where UMLet puts them */
+        str_printf(&b, "  <help_text>");
+        str_escaped(&b, help.text);
+        str_printf(&b, "</help_text>\n");
+    }
+    str_printf(&b, "  <zoom_level>10</zoom_level>\n");
     zi = xrealloc(NULL, ((size_t)nE + 1)*sizeof(ZKey));
     for (i = 0; i < nE; i++) { zi[i].z = E[i].z; zi[i].idx = i; }
     qsort(zi, (size_t)nE, sizeof(ZKey), cmp_z_desc);                 /* top-most first, like UMLet */
@@ -14203,12 +14231,19 @@ static char *ed_sel_text(const Elem *e)
     return t;
 }
 /* Is there selected text in the focused editor right now? (the global Ctrl+C / Ctrl+X then mean "copy / cut this text") */
+static bool ed_on_help = false;              /* the editor got the focus on the file settings (nothing selected) */
+/* What the Properties box edits: the one selected element; with nothing selected the file settings; NULL for several. */
+static Elem *ed_target(void)
+{
+    int i = -1, k;
+    for (k = 0; k < nE; k++) if (E[k].sel) { if (i >= 0) return NULL; i = k; }
+    return i >= 0 ? &E[i] : help_doc();
+}
 static bool ed_text_selected(void)
 {
-    int a, b, i = -1, k;
-    if (!ed_focus) return false;
-    for (k = 0; k < nE; k++) if (E[k].sel) { if (i >= 0) return false; i = k; }
-    return i >= 0 && ed_sel(&E[i], &a, &b);
+    int a, b;
+    Elem *t = ed_target();
+    return ed_focus && t && ed_sel(t, &a, &b);
 }
 
 /* Shortcut keys are bound to the LETTER on the key cap, not to the physical position: raylib reports
@@ -14360,7 +14395,7 @@ typedef struct {
     char id[40]; float x, y, w, h;
     char *text; int tlen; char *extra; Pt *pts; int npts;
 } Rec;
-typedef struct { Rec **r; int n; unsigned id; } Snap;
+typedef struct { Rec **r; int n; unsigned id; char *help; int hlen; } Snap;       /* help: the file settings */
 
 #define UNDO_MAX 200
 #define UNDO_BUDGET ((size_t)192 << 20)
@@ -14411,13 +14446,15 @@ static void snap_free(Snap *s)
     int i;
     for (i = 0; i < s->n; i++) rec_unref(s->r[i]);
     free(s->r);
+    if (s->help) { undo_bytes -= (size_t)s->hlen + 1; free(s->help); }
     memset(s, 0, sizeof *s);
 }
 /* Snapshot the live document, sharing unchanged records with `prev`; returns true if identical to prev. */
 static bool snap_build(Snap *ns, const Snap *prev)
 {
     int i, j = 0, d;
-    bool same = prev && prev->n == nE;
+    bool same = prev && prev->n == nE && prev->hlen == help_doc()->tlen && !memcmp(prev->help, help.text, (size_t)help.tlen);
+    ns->help = xstrndup(help_doc()->text, (size_t)help.tlen); ns->hlen = help.tlen; undo_bytes += (size_t)help.tlen + 1;
     ns->n = nE;
     ns->r = xrealloc(NULL, (size_t)(nE + 1)*sizeof(Rec *));
     ns->id = ++snap_serial;
@@ -14477,6 +14514,7 @@ static void snap_restore(const Snap *s)
 {
     int i;
     clear_all();
+    text_set(help_doc(), s->help, s->hlen);
     for (i = 0; i < s->n; i++) {
         const Rec *r = s->r[i];
         int j = elem_add(r->id, r->x, r->y, r->w, r->h, r->text, r->tlen);
@@ -14738,6 +14776,7 @@ static int place_template(const Elem *t, float x, float y)
     }
     E[i].sel = true;
     touch(); dirty = true;
+    ed_on_help = false;
     ed_focus = true; ed_pos = line_end(&E[i], 0);       /* typing edits the first line (the name) */
     return i;
 }
@@ -14793,12 +14832,13 @@ static void draw_palette(int W, int H)
 static void draw_panel(int W, int H)
 {
     Rectangle ed = ed_rect(W, H);
-    int sc = sel_count(), si = sel_first();
+    int sc = sel_count();
+    Elem *t = ed_target();
     DrawRectangle(W - PANEL_W, TB_H, PANEL_W, H - TB_H, (Color){ 245, 245, 245, 255 });
     DrawLine(W - PANEL_W, TB_H, W - PANEL_W, H, (Color){ 200, 200, 200, 255 });
-    text_draw("Properties", (Vector2){ (float)(W - PANEL_W + 10), (float)(TB_H + pal_h(H) + 8) }, 20, DARKGRAY);
-    if (sc == 1) {
-        Elem *e = &E[si];
+    text_draw(sc == 0 ? "File settings" : "Properties", (Vector2){ (float)(W - PANEL_W + 10), (float)(TB_H + pal_h(H) + 8) }, 20, DARKGRAY);
+    if (t) {
+        Elem *e = t;
         const char *p = e->text; int line = 0;
         DrawRectangleRec(ed, WHITE);
         DrawRectangleLinesEx(ed, ed_focus ? 2 : 1, ed_focus ? SELC : GRAY);
@@ -14845,20 +14885,21 @@ static void draw_panel(int W, int H)
             cx = ed.x + 4 + text_w(buf, ED_FS);
             DrawRectangle((int)cx, (int)(ed.y + 4 + l*ED_LH), 2, (int)ED_LH - 2, BLACK);
         }
+        if (sc == 0 && e->tlen == 0 && !ed_focus) {          /* no file settings yet: the key help sits in the empty box */
+            const char *keys = "Arrow: drag line = joint, dbl-click joint = del\n"
+                               "Drag element  move   Space+drag  pan\n"
+                               "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
+                               "Wheel  scroll      Ctrl+Wheel  zoom\n"
+                               "Ctrl/Shift+click  add     Dbl-click  copy\n"
+                               "Ctrl+C / X / V    Ctrl+Z / Y    Ctrl+D\n"
+                               "Del  delete   Ctrl+S  save   Ctrl+E  PNG\n"
+                               "F  fit view    drop a .uxf to open\n";
+            text_draw(keys, (Vector2){ ed.x + 4, ed.y + 3 }, 13, (Color){ 140, 140, 140, 255 });
+        }
         EndScissorMode();
-        text_draw(e->id, (Vector2){ (float)(W - PANEL_W + 140), (float)(TB_H + pal_h(H) + 12) }, 14, GRAY);
-    } else if (sc > 1) {
-        text_draw(TextFormat("%d elements selected", sc), (Vector2){ ed.x, ed.y }, 20, DARKGRAY);
+        if (sc == 1) text_draw(e->id, (Vector2){ (float)(W - PANEL_W + 140), (float)(TB_H + pal_h(H) + 12) }, 14, GRAY);
     } else {
-        const char *help = "Arrow: drag line = joint, dbl-click joint = del\n"
-                           "Drag element  move   Space+drag  pan\n"
-                           "Ctrl+drag     select (\xe2\x86\x92 inside, \xe2\x86\x90 touching)\n"
-                           "Wheel  scroll      Ctrl+Wheel  zoom\n"
-                           "Ctrl/Shift+click  add     Dbl-click  copy\n"
-                           "Ctrl+C / X / V    Ctrl+Z / Y    Ctrl+D\n"
-                           "Del  delete   Ctrl+S  save   Ctrl+E  PNG\n"
-                           "F  fit view    drop a .uxf to open\n";
-        text_draw(help, (Vector2){ ed.x, ed.y }, 14, DARKGRAY);
+        text_draw(TextFormat("%d elements selected", sc), (Vector2){ ed.x, ed.y }, 20, DARKGRAY);
     }
 }
 
@@ -15111,6 +15152,7 @@ static void msg_open(int kind, const char *text, int after, const char *after_pa
 #define MAX_TABS 16
 typedef struct {
     Elem *E; int nE, capE; unsigned uid_counter, z_counter; float cx, cy, cz;
+    Elem help;
     char path[1024]; bool autofit, modified; unsigned rev; int pending_kind; bool type_break_after, break_next;
     Snap *hist; int nhist, caphist, hcur; size_t undo_bytes; unsigned snap_serial, saved_id, committed_rev; int last_kind; double last_t;
 } Doc;
@@ -15120,6 +15162,7 @@ static int ntabs = 1, cur_tab = 0;
 static void doc_stash(Doc *d)
 {
     d->E = E; d->nE = nE; d->capE = capE; d->uid_counter = uid_counter; d->z_counter = z_counter;
+    d->help = help;
     d->cx = cam.x; d->cy = cam.y; d->cz = cam.zoom;
     snprintf(d->path, sizeof d->path, "%s", cur_path);
     d->autofit = autofit; d->modified = modified; d->rev = rev; d->pending_kind = pending_kind;
@@ -15130,6 +15173,7 @@ static void doc_stash(Doc *d)
 static void doc_load(const Doc *d)
 {
     E = d->E; nE = d->nE; capE = d->capE; uid_counter = d->uid_counter; z_counter = d->z_counter;
+    help = d->help;
     cam.x = d->cx; cam.y = d->cy; cam.zoom = d->cz;
     snprintf(cur_path, sizeof cur_path, "%s", d->path);
     autofit = d->autofit; modified = d->modified; rev = d->rev; pending_kind = d->pending_kind;
@@ -15143,6 +15187,7 @@ static void doc_load(const Doc *d)
 static void doc_fresh(void)
 {
     E = NULL; nE = capE = 0; uid_counter = z_counter = 0;
+    memset(&help, 0, sizeof help);
     cam.x = 0; cam.y = 0; cam.zoom = 1;
     cur_path[0] = '\0'; autofit = false; modified = false; rev = 0; pending_kind = UC_ACTION;
     type_break_after = break_next = false;
@@ -15155,6 +15200,7 @@ static void doc_fresh(void)
 static void doc_free_current(void)
 {
     clear_all(); free(E); E = NULL; nE = capE = 0;
+    free(help.text); free(help.ln); memset(&help, 0, sizeof help);
     while (nhist > 0) snap_free(&hist[--nhist]);
     free(hist); hist = NULL; caphist = 0; hcur = -1; undo_bytes = 0;
 }
@@ -16001,7 +16047,7 @@ static void trace_watch(int drag, int W, int H)
     int i, n = 0, a = -1, b = -1; unsigned first = 0;
     const Elem *fe = NULL;
     for (i = 0; i < nE; i++) if (E[i].sel) { if (!fe) { fe = &E[i]; first = E[i].uid; } n++; }
-    if (ed_focus && n == 1 && !ed_sel(fe, &a, &b)) a = b = -1;
+    {   Elem *t = ed_target(); if (ed_focus && t && !ed_sel(t, &a, &b)) a = b = -1; }
     if (!init) { memset(&was, 0, sizeof was); was.tab = cur_tab; was.n = nE; was.x = cam.x; was.y = cam.y; was.z = cam.zoom; was.ea = was.eb = -1; init = true; }
     if (W != was.w || H != was.h) TRACE("window.size", "w=%d h=%d", W, H);
     if (drag != was.drag) {
@@ -16170,7 +16216,7 @@ int main(int argc, char **argv)
         ui_now = GetTime();
         if (idle_ok && GetTime() - last_activity > IDLE_AFTER) {
             double now = GetTime(), to = 1.0;            /* never sleep longer than 1 s (safety repaint) */
-            if (ed_focus && sel_count() == 1) {          /* the text cursor blinks: wake at the next on/off switch */
+            if (ed_focus && ed_target()) {               /* the text cursor blinks: wake at the next on/off switch */
                 double ph = fmod(now, 1.0), nx = ph < 0.6 ? 0.6 - ph : 1.0 - ph;
                 if (nx < to) to = nx;
             }
@@ -16280,8 +16326,9 @@ int main(int argc, char **argv)
         }
 
         /* ---- editor / keyboard ---- */
-        if (ed_focus && sc == 1) {
-            editor_input(&E[sel_first()]);
+        if (ed_focus && ed_on_help != (sel_count() == 0)) ed_focus = false;    /* the selection changed under the editor: never type into something else */
+        if (ed_focus && ed_target()) {
+            editor_input(ed_target());
             title_dirty = true;
         } else {
             if (key_rep(KEY_DELETE) || key_rep(KEY_BACKSPACE)) { if (sc) { delete_selected(); title_dirty = true; } }
@@ -16402,26 +16449,26 @@ int main(int argc, char **argv)
                 }
                 dirty = true;
             }
-        } else if (!in_canvas && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && drag == DM_NONE && sc == 1 && m.x >= (float)(W - PANEL_W) && m.y > TB_H) {
+        } else if (!in_canvas && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && drag == DM_NONE && ed_target() && m.x >= (float)(W - PANEL_W) && m.y > TB_H) {
             Rectangle ed = ed_rect(W, H);
             if (CheckCollisionPointRec(m, ed)) {
-                Elem *ee = &E[sel_first()];
+                Elem *ee = ed_target();
                 static double last_t = -10; static Vector2 last_p; static int clicks = 0;
                 int np = ed_pos_from_mouse(ee, ed, m);
                 double now = GetTime();
                 clicks = (now - last_t < 0.45 && fabsf(m.x - last_p.x) < 5 && fabsf(m.y - last_p.y) < 5) ? clicks + 1 : 1;
                 last_t = now; last_p = m;
                 if (!ed_focus) { ed_pos = np; ed_anchor = -1; }                      /* the first click only places the cursor */
-                ed_focus = true;
+                ed_focus = true; ed_on_help = ee == &help;
                 if (clicks == 2) { int a, b; ed_word_range(ee, np, &a, &b); if (b > a) ed_select(ee, a, b); else ed_move(ee, np, false); }          /* double click: the word */
                 else if (clicks >= 3) { int a = line_start(ee, np), b = line_end(ee, np); ed_select(ee, a, b); clicks = 3; }                         /* triple click: the line */
                 else { ed_move(ee, np, shift); ed_drag = true; }                    /* Shift+click extends the selection; dragging selects */
             }
         }
         if (ed_drag) {                                                              /* dragging in the editor selects text */
-            if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || !ed_focus || sc != 1) ed_drag = false;
+            if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) || !ed_focus || !ed_target()) ed_drag = false;
             else {
-                Elem *ee = &E[sel_first()];
+                Elem *ee = ed_target();
                 int np = ed_pos_from_mouse(ee, ed_rect(W, H), m);
                 if (np != ed_pos) ed_move(ee, np, true);
             }
@@ -16571,9 +16618,9 @@ int main(int argc, char **argv)
         DrawRectangle(0, 0, W, TOOL_H, (Color){ 235, 235, 235, 255 });
         tabs_draw(W);
         if (GuiButton((Rectangle){ 8, 7, 58, 30 }, "File")) { file_menu_open = !file_menu_open; if (file_menu_open) TRACE("menu.open", "kind=file"); }
-        if (GuiButton((Rectangle){ 70, 7, 66, 30 }, "Class")) { ed_pos = 0; ed_focus = true; new_element(W, H, 0); title_dirty = true; }
-        if (GuiButton((Rectangle){ 140, 7, 62, 30 }, "Note")) { ed_pos = 0; ed_focus = true; new_element(W, H, 1); title_dirty = true; }
-        if (GuiButton((Rectangle){ 206, 7, 88, 30 }, "Relation")) { ed_pos = 0; ed_focus = true; new_element(W, H, 2); title_dirty = true; }
+        if (GuiButton((Rectangle){ 70, 7, 66, 30 }, "Class")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 0); title_dirty = true; }
+        if (GuiButton((Rectangle){ 140, 7, 62, 30 }, "Note")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 1); title_dirty = true; }
+        if (GuiButton((Rectangle){ 206, 7, 88, 30 }, "Relation")) { ed_pos = 0; ed_focus = true; ed_on_help = false; new_element(W, H, 2); title_dirty = true; }
         if (GuiButton((Rectangle){ 298, 7, 50, 30 }, "Del") && sel_count()) { delete_selected(); title_dirty = true; }
         if (GuiButton((Rectangle){ 352, 7, 62, 30 }, "Save")) save_cmd(ui_now);
         if (GuiButton((Rectangle){ 418, 7, 60, 30 }, "Fit")) { fit_all(W, H); autofit = true; }
