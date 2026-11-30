@@ -48,13 +48,13 @@ APP_TEST(settings, are_loaded_saved_and_reloaded_unchanged)
     remove("umlet_test_settings.uxf");
 }
 
-APP_TEST(settings, a_diagram_without_them_shows_the_two_comment_lines)
+APP_TEST(settings, a_diagram_without_them_shows_the_comment_lines)
 {
     Str s;
     text_set(help_doc(), "old", 3);
     put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><zoom_level>10</zoom_level></diagram>");
     ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
-    EXPECT_STREQ(help_doc()->text, "// fontsize=14\n// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced");
+    EXPECT_STREQ(help_doc()->text, "// fontsize=14\n// fontfamily=SansSerif\n// fontfamily=Serif\n// fontfamily=Monospaced");
     EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS);           /* comments: nothing is set */
     s = uxf_to_string(false);
     EXPECT_TRUE(strstr(s.s, "help_text") == NULL);                      /* unchanged: not written (UMLet's rule) */

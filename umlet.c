@@ -89,8 +89,8 @@ static unsigned z_counter = 0;
  * fontfamily= / fontsize= and notes). Shown and edited in the Properties box while nothing is selected. It is kept in an Elem
  * only so that the text editor works on it unchanged; it is never part of E[] and never drawn on the sheet. */
 #define HELP_UID 0xFFFFFFFFu
-/* Shown when a diagram has no <help_text> (UMLet's rule): the two comment lines to uncomment. Unchanged, it is not saved. */
-#define SETTINGS_DEFAULT "// fontsize=14\n// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced"
+/* Shown when a diagram has no <help_text> (UMLet's rule): comment lines to uncomment, one per choice. Unchanged, it is not saved. */
+#define SETTINGS_DEFAULT "// fontsize=14\n// fontfamily=SansSerif\n// fontfamily=Serif\n// fontfamily=Monospaced"
 static Elem help;
 static struct { float x, y, zoom; } cam = { 0, 0, 1 };
 

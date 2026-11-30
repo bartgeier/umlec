@@ -737,7 +737,8 @@ outside closes it. A new shortcut or mouse action needs its line in `HELP[]`.
 
 ## 33. The default file settings text (2026-11-30)
 
-A diagram without `<help_text>` (a new one, or such a file) shows UMLet's two comment lines `// fontsize=14` and
-`// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced` (`SETTINGS_DEFAULT`; UMLet's longer welcome text is left out).
+A diagram without `<help_text>` (a new one, or such a file) shows comment lines to uncomment (`SETTINGS_DEFAULT`), one choice per line:
+`// fontsize=14`, then `// fontfamily=` SansSerif, Serif and Monospaced. UMLet's own default puts the
+choices behind `//possible:` on one line, which did not fit the box; its longer welcome text is left out too.
 As in UMLet it is not saved while unchanged, so files stay as they were; an emptied box is saved as an empty section.
-Known limit: the text box does not scroll or wrap sideways, so the second line is cut off at its right edge.
+The text box does not scroll or wrap sideways: long lines are cut off at its right edge.
