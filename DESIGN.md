@@ -734,3 +734,10 @@ Toolbar is now File, Fit, Undo, Redo, Help. Removed Class, Note, Relation (the p
 Ctrl+S); `new_element()` went with them. Help opens a menu with one entry, "Keyboard and mouse" (also F1): a two-column table (`HELP[]`)
 that replaces the grey key help in the empty File settings box. While it is open nothing behind it reacts; Close, Esc, Enter or a click
 outside closes it. A new shortcut or mouse action needs its line in `HELP[]`.
+
+## 33. The default file settings text (2026-11-30)
+
+A diagram without `<help_text>` (a new one, or such a file) shows UMLet's two comment lines `// fontsize=14` and
+`// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced` (`SETTINGS_DEFAULT`; UMLet's longer welcome text is left out).
+As in UMLet it is not saved while unchanged, so files stay as they were; an emptied box is saved as an empty section.
+Known limit: the text box does not scroll or wrap sideways, so the second line is cut off at its right edge.

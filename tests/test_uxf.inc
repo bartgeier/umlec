@@ -42,21 +42,30 @@ APP_TEST(settings, are_loaded_saved_and_reloaded_unchanged)
     EXPECT_TRUE(strstr(s.s, "<help_text>") < strstr(s.s, "<zoom_level>"));                                /* where UMLet puts it */
     ASSERT_TRUE(save_uxf("umlet_test_settings.uxf"));
     free(s.s); clear_all();
-    EXPECT_STREQ(help_doc()->text, "");
+    EXPECT_STREQ(help_doc()->text, SETTINGS_DEFAULT);
     ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, SETTINGS_TEXT);
     remove("umlet_test_settings.uxf");
 }
 
-APP_TEST(settings, none_means_no_section_and_opening_clears_old_ones)
+APP_TEST(settings, a_diagram_without_them_shows_the_two_comment_lines)
 {
     Str s;
     text_set(help_doc(), "old", 3);
     put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><zoom_level>10</zoom_level></diagram>");
     ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
-    EXPECT_STREQ(help_doc()->text, "");
+    EXPECT_STREQ(help_doc()->text, "// fontsize=14\n// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced");
+    EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS);           /* comments: nothing is set */
     s = uxf_to_string(false);
-    EXPECT_TRUE(strstr(s.s, "help_text") == NULL);
+    EXPECT_TRUE(strstr(s.s, "help_text") == NULL);                      /* unchanged: not written (UMLet's rule) */
+    free(s.s);
+    text_set(help_doc(), "", 0);                                        /* emptied by the user: that is kept */
+    ASSERT_TRUE(save_uxf("umlet_test_settings.uxf"));
+    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    EXPECT_STREQ(help_doc()->text, "");
+    text_set(help_doc(), &SETTINGS_DEFAULT[3], (int)strlen(SETTINGS_DEFAULT) - 3);      /* first line uncommented */
+    s = uxf_to_string(false);
+    EXPECT_TRUE(strstr(s.s, "<help_text>fontsize=14\n// fontfamily=") != NULL);
     free(s.s);
     put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><help_text/><zoom_level>10</zoom_level></diagram>");
     ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
@@ -80,7 +89,7 @@ APP_TEST(settings, are_part_of_undo_and_of_the_unsaved_marker)
     text_set(help_doc(), "fontsize=18", 11); touch(); undo_commit(UC_ACTION, 10);
     EXPECT_TRUE(modified && can_undo());
     do_undo(11);
-    EXPECT_STREQ(help_doc()->text, "");
+    EXPECT_STREQ(help_doc()->text, SETTINGS_DEFAULT);
     EXPECT_TRUE(!modified && nE == 1);
     do_redo(12);
     EXPECT_STREQ(help_doc()->text, "fontsize=18");
@@ -93,7 +102,8 @@ APP_TEST(settings, every_tab_has_its_own)
 {
     text_set(help_doc(), "first", 5);
     ASSERT_TRUE(tab_add_empty());
-    EXPECT_STREQ(help_doc()->text, "");
+    EXPECT_STREQ(help_doc()->text, SETTINGS_DEFAULT);                   /* a new diagram */
+    EXPECT_TRUE(!modified && !can_undo());
     text_set(help_doc(), "second", 6);
     tab_switch(0); EXPECT_STREQ(help_doc()->text, "first");
     tab_switch(1); EXPECT_STREQ(help_doc()->text, "second");

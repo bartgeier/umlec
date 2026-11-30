@@ -225,13 +225,13 @@ scenarios = {
      ["click W-160 92", "wait 600", "click W-160 234", "wait 600", "dblclick W-237 229", "wait 700"],          # palette list, "Arrows", then row 2 left
      lambda tmp, out, t: (arrows(out) == 2 and any(x == "lt=&lt;-&gt;" for x in texts(out)), "arrows %d, texts %s" % (arrows(out), texts(out)))),
  # the file settings: shown in the Properties box while nothing is selected
- "file_settings_typed_and_saved": lambda: run("file_settings_typed_and_saved", {}, FR, ["click W-300 ed1", "wait 500", "type fontsize=18", "wait 700"],
+ "file_settings_typed_and_saved": lambda: run("file_settings_typed_and_saved", {}, FR, ["click W-300 ed1", "wait 500", "key a ctrl", "wait 200", "type fontsize=18", "wait 700"],
      lambda tmp, out, t: (settings(out) == "fontsize=18" and len(texts(out)) == 4 and not any("fontsize" in x for x in texts(out)), "settings %r, texts %s" % (settings(out), texts(out)))),
  "file_settings_survive_editing": lambda: run("file_settings_survive_editing", {"s.uxf": doc("One").replace("<zoom_level>", "<help_text>keep me</help_text><zoom_level>")},
      "TMP/s.uxf " + FR + " --view -100 -172 1", ["drag 150 197 250 257", "wait 700"],
      lambda tmp, out, t: (settings(out) == "keep me" and "<x>100</x>" in open(out).read(), "settings %r, saved %s" % (settings(out), open(out).read()[-300:]))),
  "file_settings_then_element_typing_goes_to_the_element": lambda: run("file_settings_then_element_typing_goes_to_the_element", {}, FR,
-     ["click W-300 ed1", "wait 500", "type ab", "wait 500", "click 140 174", "wait 700", "type z", "wait 400", "click W-300 ed1", "wait 700", "type q", "wait 700"],
+     ["click W-300 ed1", "wait 500", "key a ctrl", "wait 200", "type ab", "wait 500", "click 140 174", "wait 700", "type z", "wait 400", "click W-300 ed1", "wait 700", "type q", "wait 700"],
      lambda tmp, out, t: (settings(out) == "ab" and sum("q" in x for x in texts(out)) == 1 and not any("z" in x for x in texts(out)), "settings %r, texts %s" % (settings(out), texts(out)))),
  "file_settings_undo": lambda: run("file_settings_undo", {}, FR, ["click W-300 ed1", "wait 500", "type ab", "wait 700", "key z ctrl", "wait 700"],
      lambda tmp, out, t: proof(tmp, (settings(out) == "", "settings %r" % settings(out)), ("editor.focus", "value=1"), ("undo.commit", "kind=typing"), ("undo.undo",))),

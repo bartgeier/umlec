@@ -20569,6 +20569,8 @@ static unsigned z_counter = 0;
  * fontfamily= / fontsize= and notes). Shown and edited in the Properties box while nothing is selected. It is kept in an Elem
  * only so that the text editor works on it unchanged; it is never part of E[] and never drawn on the sheet. */
 #define HELP_UID 0xFFFFFFFFu
+/* Shown when a diagram has no <help_text> (UMLet's rule): the two comment lines to uncomment. Unchanged, it is not saved. */
+#define SETTINGS_DEFAULT "// fontsize=14\n// fontfamily=SansSerif //possible: SansSerif,Serif,Monospaced"
 static Elem help;
 static struct { float x, y, zoom; } cam = { 0, 0, 1 };
 
@@ -20667,7 +20669,7 @@ static void text_remove(Elem *e, int pos, int n)
 
 static Elem *help_doc(void)
 {
-    if (!help.text) { text_set(&help, "", 0); help.uid = HELP_UID; }
+    if (!help.text) { text_set(&help, SETTINGS_DEFAULT, (int)strlen(SETTINGS_DEFAULT)); help.uid = HELP_UID; }
     return &help;
 }
 
@@ -20713,7 +20715,7 @@ static void clear_all(void)
     order_dirty = true;
     for (i = 0; i < nE; i++) elem_free(&E[i]);
     nE = 0;
-    if (help.text) text_set(&help, "", 0);
+    if (help.text) text_set(&help, SETTINGS_DEFAULT, (int)strlen(SETTINGS_DEFAULT));
 }
 
 static void parse_pts(Elem *e, const char *s)
@@ -21124,7 +21126,7 @@ static bool load_uxf(const char *path)
             for (i = 0; t[i]; i++) if (t[i] != '\r') t[o++] = t[i];
             text_set(help_doc(), t, o);
             free(t);
-        }
+        } else if (strstr(buf, "<help_text/>")) text_set(help_doc(), "", 0);
     }
     free(buf);
     snprintf(cur_path, sizeof cur_path, "%s", path);
@@ -21178,7 +21180,7 @@ static Str uxf_to_string(bool only_selected)
     str_put(&b, "", 0);
     str_printf(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
     str_printf(&b, "<diagram program=\"umlet\" version=\"15.1\">\n");
-    if (!only_selected && help_doc()->tlen > 0) {                          /* file settings, where UMLet puts them */
+    if (!only_selected && strcmp(help_doc()->text, SETTINGS_DEFAULT)) {    /* file settings, where UMLet puts them */
         str_printf(&b, "  <help_text>");
         str_escaped(&b, help.text);
         str_printf(&b, "</help_text>\n");
