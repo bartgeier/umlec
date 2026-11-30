@@ -11,6 +11,7 @@
  *   click X Y | dblclick X Y     window coordinates; X/Y may be cx+N, cy-N, W-N, H-N, or ed1 (first editor line)
  *   rclick X Y | rdrag X1 Y1 X2 Y2   the same with the RIGHT button
  *   wheel up|down [ctrl|shift]   one wheel notch over the canvas centre
+ *   probe click|key|wheel FROM TO N   N times: move the pointer, wait FROM..TO ms (spread evenly), then send one such input
  *   drag X1 Y1 X2 Y2 [ctrl|shift]  press at 1, move in steps, release at 2 (left button), optionally with a modifier key held
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
@@ -155,6 +156,17 @@ int main(int argc, char **argv)
                 if (*t == '.') strcpy(nm, "period"); else if (*t == ' ') strcpy(nm, "space"); else if (*t == '=') { key("equal", 0, XkbKeycodeToKeysym(d, XKeysymToKeycode(d, XK_equal), 0, 0) != XK_equal); continue; }   /* Shift depends on the layout */ else if (*t == ',') strcpy(nm, "comma");
                 else if (*t == '-') strcpy(nm, "minus"); else if (*t == '~') strcpy(nm, "Return"); else { nm[0] = *t; nm[1] = 0; }       /* '~' = Enter */
                 key(nm, 0, 0);
+            }
+        }
+        else if (!strcmp(cmd, "probe")) {        /* inputs timed around the moment the program starts to doze */
+            char *kind = strtok(NULL, " \r\n"); int from = atoi(strtok(NULL, " \r\n")), to = atoi(strtok(NULL, " \r\n")), n = atoi(strtok(NULL, " \r\n")), i;
+            for (i = 0; i < n; i++) {
+                int x = 600 + (i & 1), y = 600;
+                send_motion(x, y);                                                            /* returns 60 ms after the motion */
+                usleep((useconds_t)((from - 60)*1000 + (long)(to - from)*1000*i/n));
+                if (!strcmp(kind, "key")) { send_key(XK_F9, 0, 1); send_key(XK_F9, 0, 0); }   /* F9 does nothing in the program */
+                else { cur_btn = !strcmp(kind, "wheel") ? Button5 : Button1; send_button(x, y, 1); send_button(x, y, 0); cur_btn = Button1; }
+                usleep(350000);
             }
         }
         else if (!strcmp(cmd, "click") || !strcmp(cmd, "dblclick")) {

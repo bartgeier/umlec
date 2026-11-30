@@ -96,6 +96,12 @@ def proof(tmp, result, *musts, never=()):
     if forbidden: return False, "must not happen: %s" % ", ".join(forbidden)
     return ok, why
 SAMPLE4 = 4          # the built-in sample diagram has 4 elements
+
+PROBES = 40
+def probe(name, kind, event):
+    """Send PROBES inputs 235..305 ms after the last pointer movement (the program dozes off after 250 ms): all must be noticed."""
+    return run(name, {}, "--exit-save OUT", ["probe %s 235 305 %d" % (kind, PROBES), "wait 600"],
+        lambda tmp, out, t: (happened(tmp, event) == PROBES, "%d of %d noticed" % (happened(tmp, event), PROBES)), timeout=120)
 scenarios = {
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
      lambda tmp, out, t: (len(texts(os.path.join(tmp, "mytest.uxf")) or []) == SAMPLE4 and len(texts(out) or []) == SAMPLE4, "mytest.uxf missing or wrong: %s" % texts(os.path.join(tmp, "mytest.uxf")))),
@@ -235,6 +241,10 @@ scenarios = {
      lambda tmp, out, t: (settings(out) == "ab" and sum("q" in x for x in texts(out)) == 1 and not any("z" in x for x in texts(out)), "settings %r, texts %s" % (settings(out), texts(out)))),
  "file_settings_undo": lambda: run("file_settings_undo", {}, FR, ["click W-300 ed1", "wait 500", "type ab", "wait 700", "key z ctrl", "wait 700"],
      lambda tmp, out, t: proof(tmp, (settings(out) == "", "settings %r" % settings(out)), ("editor.focus", "value=1"), ("undo.commit", "kind=typing"), ("undo.undo",))),
+ # an idle program dozes (no --frames here: that would switch dozing off); input arriving just as it dozes off must not get lost
+ "doze_loses_no_click": lambda: probe("doze_loses_no_click", "click", "input.press"),
+ "doze_loses_no_key": lambda: probe("doze_loses_no_key", "key", "input.key"),
+ "doze_loses_no_wheel_step": lambda: probe("doze_loses_no_wheel_step", "wheel", "input.wheel"),
  # Help: the button opens a menu, the menu (or F1) the table; nothing behind the table reacts
  "help_button_menu_opens_table": lambda: run("help_button_menu_opens_table", {}, FR, ["click 311 22", "wait 500", "click 400 63", "wait 600", "click 40 700", "wait 600"],
      lambda tmp, out, t: proof(tmp, (len(texts(out)) == SAMPLE4, "texts %s" % texts(out)), ("menu.open", "kind=help"), ("menu.choose", "menu=help"), ("help.open",), ("help.close",), never=("view", "elements"))),

@@ -24229,6 +24229,7 @@ static int undobench(const char *path)
 
 /* Blocks until a window/input event arrives or the timeout passes (amalgam patch in the RGFW backend). */
 extern void amalgam_WaitForEvents(double seconds);
+extern bool amalgam_HasUnreadInput(void);
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -24412,7 +24413,9 @@ int main(int argc, char **argv)
         /* ---- idle: nothing happened for a while -> sleep until an event arrives or something must be redrawn ---- */
         woke_early = false;
         ui_now = GetTime();
-        if (idle_ok && GetTime() - last_activity > IDLE_AFTER) {
+        /* Dozing polls a second time, which discards what the poll at the end of the last frame brought: never doze over
+         * unread input, or a click that arrived while that frame was being drawn is lost. */
+        if (idle_ok && GetTime() - last_activity > IDLE_AFTER && !amalgam_HasUnreadInput()) {
             double now = GetTime(), to = 1.0;            /* never sleep longer than 1 s (safety repaint) */
             if (ed_focus && ed_target()) {               /* the text cursor blinks: wake at the next on/off switch */
                 double ph = fmod(now, 1.0), nx = ph < 0.6 ? 0.6 - ph : 1.0 - ph;
@@ -71517,6 +71520,24 @@ void amalgam_WaitForEvents(double seconds)
 #else
     WaitTime(seconds < 0.05 ? seconds : 0.05);
 #endif
+}
+
+// [amalgam patch] True if the last PollInputEvents() brought input that the NEXT poll would discard (presses and releases,
+// typed keys, wheel, pointer motion, resize). An application that polls again after waiting must read that input first,
+// or a click that arrived during EndDrawing() is silently lost.
+bool amalgam_HasUnreadInput(void);
+bool amalgam_HasUnreadInput(void)
+{
+    int i;
+    if ((CORE.Input.Keyboard.keyPressedQueueCount > 0) || (CORE.Input.Keyboard.charPressedQueueCount > 0)) return true;
+    for (i = 0; i < MAX_KEYBOARD_KEYS; i++)
+        if ((CORE.Input.Keyboard.currentKeyState[i] != CORE.Input.Keyboard.previousKeyState[i]) || CORE.Input.Keyboard.keyRepeatInFrame[i]) return true;
+    for (i = 0; i < MAX_MOUSE_BUTTONS; i++)
+        if (CORE.Input.Mouse.currentButtonState[i] != CORE.Input.Mouse.previousButtonState[i]) return true;
+    if ((CORE.Input.Mouse.currentWheelMove.x != 0.0f) || (CORE.Input.Mouse.currentWheelMove.y != 0.0f)) return true;
+    if ((CORE.Input.Mouse.currentPosition.x != CORE.Input.Mouse.previousPosition.x) ||
+        (CORE.Input.Mouse.currentPosition.y != CORE.Input.Mouse.previousPosition.y)) return true;
+    return CORE.Window.resizedLastFrame;
 }
 
 // Register all input events

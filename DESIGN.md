@@ -742,3 +742,12 @@ A diagram without `<help_text>` (a new one, or such a file) shows comment lines 
 choices behind `//possible:` on one line, which did not fit the box; its longer welcome text is left out too.
 As in UMLet it is not saved while unchanged, so files stay as they were; an emptied box is saved as an empty section.
 The text box does not scroll or wrap sideways: long lines are cut off at its right edge.
+
+## 34. Lost clicks when the program dozed off (2026-11-30)
+
+Symptom (user): sometimes the first click did nothing. Cause: raylib keeps "pressed" only until the next `PollInputEvents()`.
+`EndDrawing()` polls, and the idle code polled again after waiting, so input arriving while the last frame was drawn (about 17 ms) was
+discarded: clicks, keys and wheel steps, mostly right at the 0.25 s doze-off point (about 1 in 4 there).
+Fix: `amalgam_HasUnreadInput()` (amalgam patch); the loop does not doze while it is true.
+No UI test had seen it because `--frames` switches dozing off: the `doze_loses_no_*` scenarios run without it. Any new call of
+`PollInputEvents()` needs the same care. Not covered: a press and release both inside one frame is still not seen as a click (raylib).

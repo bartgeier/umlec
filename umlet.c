@@ -3749,6 +3749,7 @@ static int undobench(const char *path)
 
 /* Blocks until a window/input event arrives or the timeout passes (amalgam patch in the RGFW backend). */
 extern void amalgam_WaitForEvents(double seconds);
+extern bool amalgam_HasUnreadInput(void);
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -3932,7 +3933,9 @@ int main(int argc, char **argv)
         /* ---- idle: nothing happened for a while -> sleep until an event arrives or something must be redrawn ---- */
         woke_early = false;
         ui_now = GetTime();
-        if (idle_ok && GetTime() - last_activity > IDLE_AFTER) {
+        /* Dozing polls a second time, which discards what the poll at the end of the last frame brought: never doze over
+         * unread input, or a click that arrived while that frame was being drawn is lost. */
+        if (idle_ok && GetTime() - last_activity > IDLE_AFTER && !amalgam_HasUnreadInput()) {
             double now = GetTime(), to = 1.0;            /* never sleep longer than 1 s (safety repaint) */
             if (ed_focus && ed_target()) {               /* the text cursor blinks: wake at the next on/off switch */
                 double ph = fmod(now, 1.0), nx = ph < 0.6 ? 0.6 - ph : 1.0 - ph;
