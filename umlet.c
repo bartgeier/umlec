@@ -1101,10 +1101,11 @@ static void draw_head(int tok, Vector2 tip, Vector2 from, Color fg)
     }
 }
 
+#define TEXT_INSET 5.0f                       /* UMLet: distance from a box border to left / right aligned text */
 static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float y, float size, int align)
 {
     char buf[512]; int n = l->len < 511 ? l->len : 511;
-    float tx = x0 + 6.0f*cam.zoom, mw = 0;
+    float tx = x0 + TEXT_INSET*cam.zoom, mw = 0;
     int style;
     if (!n) return;
     memcpy(buf, e->text + l->off, n); buf[n] = 0;
@@ -1112,7 +1113,7 @@ static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float 
     if (align || l->underline) mw = doc_text_w(buf, size, style);
     y += doc_shift(size);
     if (align == 1) tx = x0 + (w - mw)/2;
-    else if (align == 2) tx = x0 + w - mw - 6.0f*cam.zoom;
+    else if (align == 2) tx = x0 + w - mw - TEXT_INSET*cam.zoom;
     doc_text_draw(buf, (Vector2){ tx, y }, size, e->fg, style);
     if (l->underline) hline((Vector2){ tx, y + doc_underline(size) }, (Vector2){ tx + mw, y + doc_underline(size) }, e->fg);
 }
@@ -1475,7 +1476,8 @@ static void draw_elem(Elem *e)
             DrawRectangle((int)(r.x + r.width - t), (int)(r.y + c), (int)t, (int)(r.height - c), e->fg);              /* right (below the fold) */
             DrawRectangle((int)r.x, (int)(r.y + r.height - t), (int)r.width, (int)t, e->fg);                          /* bottom */
             DrawRectangle((int)r.x, (int)r.y, (int)t, (int)r.height, e->fg);                                          /* left */
-            stroke(tr, fo, t, e->fg); stroke(fo, rt, t, e->fg);                                               /* the folded corner */
+            stroke(tr, fo, t, e->fg); stroke(fo, rt, t, e->fg);
+            stroke((Vector2){ tr.x, tr.y + t/2 }, (Vector2){ rt.x - t/2, rt.y }, t, e->fg);                              /* the slanted cut */                                               /* the folded corner */
         } else if (e->kind == K_NOTE) {
             float c = fminf(10.0f*z, fminf(r.width, r.height)/2);
             Vector2 tl = { r.x, r.y }, tr = { r.x + r.width - c, r.y }, rt = { r.x + r.width, r.y + c };

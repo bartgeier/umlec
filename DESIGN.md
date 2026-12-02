@@ -793,3 +793,8 @@ Diagram text: em 14 in all three fonts (was 15.2 for sans and serif); glyph imag
 `font_exact`), each glyph on a whole pixel, positions from the font's own advances (`amalgam_FontAdvances`, amalgam patch), so widths
 are exact at every zoom (264 / 242 / 343 units for the example sentence, as in UMLet's exports). Replaces the monospaced spacing trick.
 Menus and the text box keep the old drawing. A new letter size costs about 1.6 ms once; redraw time unchanged. User approved.
+
+## 40. Two small differences (2026-12-02)
+
+Left / right aligned text is 5 units inside its box (`DrawHandler.getDistanceBorderToText`), not 6. A note with a thick border now has
+the slanted line of its folded corner.
