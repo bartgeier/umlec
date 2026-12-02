@@ -802,3 +802,11 @@ the slanted line of its folded corner.
 ## 41. Line width 2 is the default (2026-12-02)
 
 The user tried section 37 and chose 2 for the screen. `--line-width 1` gives the thin lines; exports are not affected.
+
+## 42. Box text on UMLet's baseline; state outline on the edge (2026-12-02)
+
+The user saw note text too low. Cause: section 39 shrank the letters but kept the old baseline (19.3 below the top at 14). UMLet's is
+5 + Hmax (letter height of "Hy"): 18 / 17 / 18 in its SansSerif / Serif / Monospaced exports (`text_baseline_fix`; centred and bottom
+text use the same Hmax). Line boxes and dividers did not move. `doc_text_draw` rounds the baseline (raylib cuts the ascent to whole
+pixels). State outlines were 1 unit outside their box, which made their text look low; they now lie on the edge.
+The earlier "positions match" check had only compared 100 % exports, where rounding hid the 1.3 units.

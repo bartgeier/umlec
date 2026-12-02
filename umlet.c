@@ -934,7 +934,8 @@ static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int sty
     int face = doc_family()*4 + style, i = 0;
     Font f = font_exact(face, px);
     float size = f.baseSize > 0 && px <= (float)EXACT_MAX + 0.5f ? (float)f.baseSize : px, x = pos.x;
-    float y = roundf(pos.y + FAM_RISE[face/4]*(px - size));                       /* keep the baseline of the exact size */
+    /* round the BASELINE: raylib puts it a whole (cut-off) number of pixels below the glyph image's top */
+    float y = roundf(pos.y + FAM_RISE[face/4]*px) - (float)(int)(FAM_RISE[face/4]*size);
     if (!font_ok) { text_draw_s(s, pos, px, c, face); return; }
     while (s[i]) {
         int bytes = 0, cp = GetCodepointNext(s + i, &bytes);
@@ -1199,7 +1200,7 @@ static float border_px(float lw, float z)
     return fmaxf(1.0f, roundf(lw*2.0f/3.0f*z))*pen;
 }
 
-/* The outline of a state, just outside `r` like raylib's: hard straight sides, smooth corner arcs. */
+/* An outline of width t just OUTSIDE `r`: hard straight sides, smooth corner arcs. */
 static void round_outline(Rectangle r, float rad, float t, Color c)
 {
     float x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height, mid = rad + t/2, shift = ((int)(t + 0.5f) & 1) ? 0.5f : 0.0f;
@@ -1425,6 +1426,17 @@ static float text_block_top(int valign, float ry, float rh, float total, float z
     return ry + (5.5f + (LINE_H - 3.0f - FONT_W*FAM_RISE[FAM_SANS])*(doc_k() - 1.0f))*z;     /* the first baseline moves down with Hmax */
 }
 
+/* Where UMLet puts the baseline of box text. Its letter height Hmax (the glyphs of "Hy", per family, at the default size) gives the
+ * first baseline: 5 + Hmax below the top, (h - block)/2 + Hmax when centred. The line boxes and dividers laid out above keep their
+ * places; this is how far (world units) the text inside them moves from where FONT_W's calibration would put it. */
+static float text_baseline_fix(int valign)
+{
+    static const float HMAX[3] = { 12.54f, 12.2f, 13.0f };      /* sans, serif: Liberation's "Hy"; monospaced: UMLet's export */
+    float hm = HMAX[doc_family()], k = doc_k(), cal = FONT_W*FAM_RISE[FAM_SANS];
+    if (valign == 0) return (hm - (LINE_H - 3.0f))*k + (5.0f - 5.5f + (LINE_H - 3.0f) - cal);
+    return (hm - cal)*k;
+}
+
 static void draw_elem(Elem *e)
 {
     float z = cam.zoom;
@@ -1500,7 +1512,10 @@ static void draw_elem(Elem *e)
         } else if (e->shape == SH_ELLIPSE) {
             ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, e->fg);
         } else if (e->shape == SH_ROUND) {
-            round_outline(r, round_amount(r)*fminf(r.width, r.height)/2, e->lw*line_mul, e->fg);
+        {   float t = e->lw*line_mul, in = floorf((t + 1.0f)/2);                  /* on the edge, where the lines of a class lie */
+            round_outline((Rectangle){ r.x + in, r.y + in, r.width - 2*in, r.height - 2*in },
+                          fmaxf(0.0f, round_amount(r)*fminf(r.width, r.height)/2 - in), t, e->fg);
+        }
         }
 
         if (z >= LOD_TEXT && r.width > 8) {
@@ -1527,7 +1542,7 @@ static void draw_elem(Elem *e)
                     seen_text = 1;
                     int al = e->halign;                           /* UMLet: classes and states are centered until the first `--`, then left, unless halign= is given */
                     if (!e->halign_set) { if (e->classHeader) al = section == 0 ? 1 : 0; else if (e->shape == SH_ROUND && section > 0) al = 0; }
-                    draw_text_line(e, l, rx, rw, y, size, al);
+                    draw_text_line(e, l, rx, rw, y + text_baseline_fix(e->valign)*z, size, al);
                     y += lh;
                 }
             }

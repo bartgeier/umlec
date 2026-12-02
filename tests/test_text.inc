@@ -166,3 +166,19 @@ APP_TEST(font, codepoints_are_ascending)
     if (!font_cps) font_codepoints();
     for (i = 1; i < font_ncp; i++) EXPECT_TRUE(font_cps[i] > font_cps[i - 1]);
 }
+
+/* box text sits on UMLet's baseline: 5 + Hmax below the top (UMLet's export: 18 / 17 / 18 for sans, serif, monospaced) */
+APP_TEST(font, box_text_baseline_is_umlets)
+{
+    static const char *FAMILY[3] = { "fontfamily=SansSerif", "fontfamily=Serif", "fontfamily=Monospaced" };
+    static const float AT14[3] = { 17.54f, 17.2f, 18.0f };
+    int i;
+    for (i = 0; i < 3; i++) {
+        float cal = FONT_W*FAM_RISE[FAM_SANS], top, mid;
+        SETTINGS(FAMILY[i]);
+        top = text_block_top(0, 0, 100, 0, 1) + text_baseline_fix(0) + cal;
+        EXPECT_TRUE(fabsf(top - AT14[i]) < 0.01f);
+        mid = text_block_top(1, 0, 40, doc_line(), 1) + text_baseline_fix(1) + cal;
+        EXPECT_TRUE(fabsf(mid - ((40 - doc_line())/2 + AT14[i] - 5)) < 0.01f);
+    }
+}
