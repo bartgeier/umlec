@@ -770,3 +770,9 @@ Checked against the three `examples/*_setting_from_original_umlet` pictures.
 Finding, not yet changed: UMLet's em is 14 for SansSerif and Serif too (note line 264 / 242 units; ours is 15.2 em). Width hides it at
 100 % because the rasteriser cuts advances to whole pixels (270 / 238), but glyphs are 9 % taller and widths grow when zoomed in or
 exported larger (Sans 278, Serif 258 at 4x). Fix: em 14 plus exact advances for all families; changes every diagram's look.
+
+## 37. Trial: --line-width on screen (2026-12-02)
+
+The user finds lines thinner than UMLet's (UMLet runs with `GDK_SCALE=2` there). `--line-width N` (1..6, default 1) widens diagram lines
+on screen at every zoom, thick `lw=` borders and dash patterns with them; exports are byte-identical. Includes palette thumbnails, not the
+grid or the user interface. Timing (308 elements): 8.5 -> 8.7 ms per frame. A trial: the user decides whether to keep it.

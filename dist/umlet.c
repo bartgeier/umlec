@@ -1946,7 +1946,7 @@ RLAPI void DetachAudioMixedProcessor(AudioCallback processor); // Detach audio s
  * additional_attributes).  Written from the file format and observable
  * behaviour only; no UMLet source code is used.
  *
- * Usage: umlet [file.uxf ...] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
+ * Usage: umlet [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
  */
 /* (raylib public header: see above) */
 #define RAYGUI_IMPLEMENTATION
@@ -21382,8 +21382,11 @@ static float doc_underline(float px) { int f = doc_family(); return px*(FAM_RISE
 static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int style) { text_draw_s(s, pos, px, c, doc_family()*4 + style); }
 static float doc_text_w(const char *s, float px, int style) { return text_w_s(s, px, doc_family()*4 + style); }
 
-/* ---- strokes: `line_mul` thickens everything for exports at scale > 1 ---- */
-static float line_mul = 1.0f;
+/* ---- strokes: `line_mul` is the width of a normal line. On screen it is `screen_line` (--line-width, default 1, the same at
+ * every zoom); an export uses its own scale. `pen` additionally widens the borders whose width is computed from lw= and zoom
+ * (border_px): screen_line on screen, 1 in an export. ---- */
+static float screen_line = 1.0f, line_mul = 1.0f, pen = 1.0f;
+static void use_screen_lines(void) { line_mul = pen = screen_line; }
 static void hline(Vector2 a, Vector2 b, Color c)
 {
     if (line_mul <= 1.01f) DrawLineV(a, b, c); else DrawLineEx(a, b, line_mul, c);
@@ -21400,6 +21403,10 @@ static void ellipse_outline(float cx, float cy, float rx, float ry, Color c)
 }
 static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, c); }
 
+static void corner(Vector2 p, float w, Color c)   /* two wide lines meeting at p leave a notch: fill it (screen only, see `pen`) */
+{
+    if (pen > 1.01f) DrawRectangleRec((Rectangle){ p.x - w/2, p.y - w/2, w, w }, c);
+}
 static void seg(Vector2 a, Vector2 b, int dashed, float lw, Color c)          /* dashed: 0 solid, 1 dashed, 2 dotted */
 {
     lw *= line_mul;
@@ -21547,7 +21554,7 @@ static float round_amount(Rectangle r)       /* raylib's "roundness" for a state
  * lw=3 is 2 px and lw=2 is about 1 px (left/top) to 2 px (right/bottom). */
 static float border_px(float lw, float z)
 {
-    return fmaxf(1.0f, roundf(lw*2.0f/3.0f*z));
+    return fmaxf(1.0f, roundf(lw*2.0f/3.0f*z))*pen;
 }
 
 static void draw_sel_box(Rectangle r)
@@ -21814,6 +21821,7 @@ static void draw_elem(Elem *e)
             seg(tl, tr, e->dashed, e->lw, e->fg); seg(tr, rt, false, e->lw, e->fg); seg(rt, br, e->dashed, e->lw, e->fg);
             seg(br, bl, e->dashed, e->lw, e->fg); seg(bl, tl, e->dashed, e->lw, e->fg);
             seg(tr, fo, false, e->lw, e->fg); seg(fo, rt, false, e->lw, e->fg);
+            if (!e->dashed) { corner(tl, e->lw*line_mul, e->fg); corner(br, e->lw*line_mul, e->fg); corner(bl, e->lw*line_mul, e->fg); }
         } else if (e->shape == SH_RECT && !e->dashed && e->lw > 1.0f) {
             DrawRectangleLinesEx(r, border_px(e->lw, z), e->fg);              /* inside the rectangle */
         } else if (e->shape == SH_RECT) {
@@ -21822,6 +21830,7 @@ static void draw_elem(Elem *e)
                 Vector2 a = { r.x, r.y }, b = { r.x + r.width, r.y }, c = { r.x + r.width, r.y + r.height }, d = { r.x, r.y + r.height };
                 seg(a, b, e->dashed, e->lw, e->fg); seg(b, c, e->dashed, e->lw, e->fg);
                 seg(c, d, e->dashed, e->lw, e->fg); seg(d, a, e->dashed, e->lw, e->fg);
+                if (!e->dashed) { corner(a, e->lw*line_mul, e->fg); corner(b, e->lw*line_mul, e->fg); corner(c, e->lw*line_mul, e->fg); corner(d, e->lw*line_mul, e->fg); }
             }
         } else if (e->shape == SH_ELLIPSE) {
             ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, e->fg);
@@ -21989,13 +21998,13 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     sv = xrealloc(NULL, (size_t)nE + 1);                     /* hide the selection while rendering */
     for (i = 0; i < nE; i++) { sv[i] = E[i].sel; E[i].sel = false; }
     cam.zoom = scale; cam.x = x0 - EXPORT_MARGIN; cam.y = y0 - EXPORT_MARGIN;
-    line_mul = scale > 1.0f ? scale : 1.0f;
+    line_mul = scale > 1.0f ? scale : 1.0f; pen = 1.0f;
     BeginTextureMode(t);
     ClearBackground(WHITE);
     ensure_order();
     for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; ensure(e); draw_elem(e); }          /* same stacking as on screen */
     EndTextureMode();
-    line_mul = 1.0f;
+    use_screen_lines();
     for (i = 0; i < nE; i++) E[i].sel = sv[i] != 0;
     free(sv);
     cam.x = save_x; cam.y = save_y; cam.zoom = save_z;
@@ -24319,7 +24328,8 @@ int main(int argc, char **argv)
     long frames_drawn = 0, idle_waits = 0, idle_early = 0;
 
     for (a = 1; a < argc; a++) {
-        if (!strcmp(argv[a], "--frames") && a + 1 < argc) max_frames = atoi(argv[++a]);
+        if (!strcmp(argv[a], "--line-width") && a + 1 < argc) { screen_line = clampf((float)atof(argv[++a]), 1.0f, 6.0f); use_screen_lines(); }
+        else if (!strcmp(argv[a], "--frames") && a + 1 < argc) max_frames = atoi(argv[++a]);
         else if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[++a];
         else if (!strcmp(argv[a], "--shot-frame") && a + 1 < argc) shot_frame = atoi(argv[++a]);
         else if (!strcmp(argv[a], "--exit-save") && a + 1 < argc) exit_save = argv[++a];

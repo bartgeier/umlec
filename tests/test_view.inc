@@ -22,3 +22,13 @@ APP_TEST(view, scroll_bar_range_and_thumb)
     EXPECT_TRUE(ha.rlen >= ha.vlen && tlen <= tl + 0.01f && tlen >= SB_MIN_THUMB);
     clear_all(); cam.zoom = 1; cam.x = cam.y = 0;
 }
+
+/* --line-width: wider lines on screen, thick borders grow with them; an export is not affected */
+APP_TEST(view, screen_line_width_scales_thick_borders_too)
+{
+    EXPECT_TRUE(line_mul == 1.0f && border_px(3, 1) == 2.0f);
+    screen_line = 2.0f; use_screen_lines();
+    EXPECT_TRUE(line_mul == 2.0f && border_px(3, 1) == 4.0f);
+    EXPECT_TRUE(border_px(2, 1) >= line_mul);             /* lw=2 is never thinner than a normal line */
+    screen_line = 1.0f; use_screen_lines();
+}
