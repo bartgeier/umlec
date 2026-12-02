@@ -798,3 +798,7 @@ Menus and the text box keep the old drawing. A new letter size costs about 1.6 m
 
 Left / right aligned text is 5 units inside its box (`DrawHandler.getDistanceBorderToText`), not 6. A note with a thick border now has
 the slanted line of its folded corner.
+
+## 41. Line width 2 is the default (2026-12-02)
+
+The user tried section 37 and chose 2 for the screen. `--line-width 1` gives the thin lines; exports are not affected.

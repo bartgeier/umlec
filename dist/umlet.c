@@ -21435,10 +21435,11 @@ static float doc_text_w(const char *s, float px, int style)
     return w;
 }
 
-/* ---- strokes: `line_mul` is the width of a normal line. On screen it is `screen_line` (--line-width, default 1, the same at
+/* ---- strokes: `line_mul` is the width of a normal line. On screen it is `screen_line` (--line-width, default 2, the same at
  * every zoom); an export uses its own scale. `pen` additionally widens the borders whose width is computed from lw= and zoom
  * (border_px): screen_line on screen, 1 in an export. ---- */
-static float screen_line = 1.0f, line_mul = 1.0f, pen = 1.0f;
+#define DEFAULT_LINE_WIDTH 2.0f
+static float screen_line = DEFAULT_LINE_WIDTH, line_mul = DEFAULT_LINE_WIDTH, pen = DEFAULT_LINE_WIDTH;
 static void use_screen_lines(void) { line_mul = pen = screen_line; }
 
 /* ---- smooth edges. raylib draws hard pixel edges and its multisampling does not reach render textures, so slanted lines and

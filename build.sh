@@ -18,7 +18,7 @@ Examples
   ./build.sh app && ./umlet                    build and start the program
   ./build.sh app && ./umlet diagrams.uxf       ... and open a diagram
   ./umlet --trace trace.log diagrams.uxf       record what the program does ("--trace -" prints it)
-  ./umlet --line-width 2 diagrams.uxf          thicker lines on screen (1..6; exports stay as they are)
+  ./umlet --line-width 1 diagrams.uxf          line width on screen (1..6, default 2; exports stay as they are)
   ./build.sh test --list-tests                 names of all unit tests
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler
