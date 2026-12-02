@@ -21300,12 +21300,20 @@ static Font font_at_style(float px, int style)
 }
 static Font font_at(float px) { return font_at_style(px, FS_REGULAR); }
 static float font_spacing(float px) { return font_ok ? 0.0f : px/10.0f; }
+/* The rasteriser cuts every advance to whole pixels, which made monospaced lines up to 7 % short. All its glyphs are equally wide
+ * (1229 of 2048 units; `px` spans 2320), so the letter spacing can give back exactly what was cut off. */
+static float face_spacing(Font f, float px, int style)
+{
+    if (!font_ok || style/4 != 2 || f.baseSize <= 0) return font_spacing(px);           /* faces 8..11: monospaced */
+    return px*(1229.0f/2320.0f) - (float)f.glyphs[GetGlyphIndex(f, '0')].advanceX*px/(float)f.baseSize;
+}
 static void text_draw_s(const char *s, Vector2 pos, float px, Color c, int style)
 {
     pos.x = roundf(pos.x); pos.y = roundf(pos.y);          /* whole pixels: keeps glyphs crisp */
-    DrawTextEx(font_at_style(px, style), s, pos, px, font_spacing(px), c);
+    Font f = font_at_style(px, style);
+    DrawTextEx(f, s, pos, px, face_spacing(f, px, style), c);
 }
-static float text_w_s(const char *s, float px, int style) { return MeasureTextEx(font_at_style(px, style), s, px, font_spacing(px)).x; }
+static float text_w_s(const char *s, float px, int style) { Font f = font_at_style(px, style); return MeasureTextEx(f, s, px, face_spacing(f, px, style)).x; }
 static void text_draw(const char *s, Vector2 pos, float px, Color c) { text_draw_s(s, pos, px, c, FS_REGULAR); }
 static float text_w(const char *s, float px) { return text_w_s(s, px, FS_REGULAR); }
 
@@ -21358,15 +21366,19 @@ static float doc_k(void)                              /* font size relative to t
     return h->lw/FONT_DEFAULT_SIZE;
 }
 static int doc_family(void) { (void)doc_k(); return style_default ? FAM_SANS : help.halign; }
-static float doc_px(void) { int f = doc_family(); return FONT_W*doc_k()*FAM_TALL[f]/FAM_TALL[FAM_SANS]; }     /* glyph size, world units */
+/* The em of family `f` at the default size. Monospaced is UMLet's 14 units (measured on its export: 8.4 per character; the usual
+ * monospaced fonts all advance 0.6 em). The sans-serif is the calibrated FONT_W, and the serif follows it (not measured yet). */
+static float doc_em(int f) { return f == FAM_MONO ? FONT_DEFAULT_SIZE : FONT_W/FAM_TALL[FAM_SANS]; }
+static float doc_ratio(int f) { return FONT_W/(doc_em(f)*FAM_TALL[f]); }     /* sans-serif glyph size / glyph size of `f` */
+static float doc_px(void) { int f = doc_family(); return doc_em(f)*doc_k()*FAM_TALL[f]; }                      /* glyph size, world units */
 static float doc_hmax(void) { return (LINE_H - 3.0f)*doc_k(); }                                                /* UMLet's textHeightMax */
 static float doc_line(void) { return doc_hmax() + 3.0f; }                                                      /* line pitch */
 /* element text of size `px`: how far to move it down so its baseline is where the sans-serif's would be (0 for sans) */
-static float doc_shift(float px) { int f = doc_family(); return px*(FAM_RISE[FAM_SANS]*FAM_TALL[FAM_SANS]/FAM_TALL[f] - FAM_RISE[f]); }
+static float doc_shift(float px) { int f = doc_family(); return px*(FAM_RISE[FAM_SANS]*doc_ratio(f) - FAM_RISE[f]); }
 /* from a baseline to the top of the text box (calibrated for the sans-serif: 0.79 of the size) */
-static float doc_asc(float px) { int f = doc_family(); return px*(FAM_RISE[f] - (FAM_RISE[FAM_SANS] - 0.79f)*FAM_TALL[FAM_SANS]/FAM_TALL[f]); }
+static float doc_asc(float px) { int f = doc_family(); return px*(FAM_RISE[f] - (FAM_RISE[FAM_SANS] - 0.79f)*doc_ratio(f)); }
 /* from the top of the (shifted) text box to the underline: the same distance below the baseline in every family (sans: size + 1) */
-static float doc_underline(float px) { int f = doc_family(); return px*(FAM_RISE[f] + (1.0f - FAM_RISE[FAM_SANS])*FAM_TALL[FAM_SANS]/FAM_TALL[f]) + 1; }
+static float doc_underline(float px) { int f = doc_family(); return px*(FAM_RISE[f] + (1.0f - FAM_RISE[FAM_SANS])*doc_ratio(f)) + 1; }
 static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int style) { text_draw_s(s, pos, px, c, doc_family()*4 + style); }
 static float doc_text_w(const char *s, float px, int style) { return text_w_s(s, px, doc_family()*4 + style); }
 

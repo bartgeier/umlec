@@ -751,3 +751,13 @@ discarded: clicks, keys and wheel steps, mostly right at the 0.25 s doze-off poi
 Fix: `amalgam_HasUnreadInput()` (amalgam patch); the loop does not doze while it is true.
 No UI test had seen it because `--frames` switches dozing off: the `doze_loses_no_*` scenarios run without it. Any new call of
 `PollInputEvents()` needs the same care. Not covered: a press and release both inside one frame is still not seen as a click (raylib).
+
+## 35. Monospaced size checked against UMLet (2026-12-02)
+
+`examples/font_setting_from_original_umlet.uxf/.png` (the user's UMLet, `fontfamily=Monospaced`): cUmlet's text was about 9 % too wide.
+UMLet's em is 14 there (8.4 units per character); ours followed the sans-serif calibration (15.2). Monospaced now uses 14; baselines stay.
+Sans-serif and serif are unchanged (no new export to measure them). UMLet used the system's monospaced font (JetBrains Mono here), so the
+letter shapes differ; the advance (0.6 em) is the same.
+The rasteriser cuts advances to whole pixels, so `face_spacing()` restores the exact monospaced advance. Line pitch with several lines is not verified.
+Also seen in that picture, not yet changed: state corners (UMLet radius = min(20, min(w,h)/5), ours always 20) and arrow heads
+(UMLet length 13 at 30 degrees, ours 10 and narrower).
