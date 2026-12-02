@@ -21387,19 +21387,83 @@ static float doc_text_w(const char *s, float px, int style) { return text_w_s(s,
  * (border_px): screen_line on screen, 1 in an export. ---- */
 static float screen_line = 1.0f, line_mul = 1.0f, pen = 1.0f;
 static void use_screen_lines(void) { line_mul = pen = screen_line; }
-static void hline(Vector2 a, Vector2 b, Color c)
+
+/* ---- smooth edges. raylib draws hard pixel edges and its multisampling does not reach render textures, so slanted lines and
+ * curves are drawn as triangles with a one pixel fringe that fades out. Horizontal and vertical lines stay hard: they are sharp
+ * as they are, and a fringe would only turn them grey. ---- */
+extern void rlBegin(int mode);
+extern void rlSetBlendFactorsSeparate(int srcRGB, int dstRGB, int srcAlpha, int dstAlpha, int eqRGB, int eqAlpha);
+extern void rlEnd(void);
+extern void rlVertex2f(float x, float y);
+extern void rlColor4ub(unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+#define AA_TRIANGLES 0x0004                  /* RL_TRIANGLES */
+#define AA_MAXPTS 512
+static void aa_vertex(Vector2 p, Color c, float a) { rlColor4ub(c.r, c.g, c.b, (unsigned char)((float)c.a*a + 0.5f)); rlVertex2f(p.x, p.y); }
+static void aa_tri(Vector2 a, float aa, Vector2 b, float ab, Vector2 d, float ad, Color c)
 {
-    if (line_mul <= 1.01f) DrawLineV(a, b, c); else DrawLineEx(a, b, line_mul, c);
+    if ((b.x - a.x)*(d.y - a.y) - (b.y - a.y)*(d.x - a.x) > 0) { Vector2 t = b; float ta = ab; b = d; ab = ad; d = t; ad = ta; }    /* culling */
+    aa_vertex(a, c, aa); aa_vertex(b, c, ab); aa_vertex(d, c, ad);
 }
+/* A line of width w through p[0..n-1] (closed: back to p[0]), mitred at the joints so that nothing is painted twice. */
+static void aa_strip(const Vector2 *p, int n, bool closed, float w, Color c)
+{
+    static Vector2 v[AA_MAXPTS + 1][4];                 /* per point: outer fringe, core, core, outer fringe */
+    float core = fmaxf(0.0f, (w - 1.0f)/2), edge = core + 1.0f, shift = ((int)(w + 0.5f) & 1) ? 0.5f : 0.0f;   /* odd widths: pixel centres */
+    float peak = w < 1.0f ? w : 1.0f;
+    int i, k, segs;
+    if (n > AA_MAXPTS) n = AA_MAXPTS;
+    if (n < 2) return;
+    segs = closed ? n : n - 1;
+    for (i = 0; i < n; i++) {
+        Vector2 prev = p[i > 0 ? i - 1 : (closed ? n - 1 : 0)], next = p[i < n - 1 ? i + 1 : (closed ? 0 : n - 1)], m;
+        float ax = p[i].x - prev.x, ay = p[i].y - prev.y, bx = next.x - p[i].x, by = next.y - p[i].y;
+        float al = sqrtf(ax*ax + ay*ay), bl = sqrtf(bx*bx + by*by), ml, k1 = 1.0f;
+        if (al < 1e-4f) { ax = bx; ay = by; al = bl; }
+        if (bl < 1e-4f) { bx = ax; by = ay; bl = al; }
+        if (al < 1e-4f) { al = bl = 1; ax = bx = 1; ay = by = 0; }
+        ax /= al; ay /= al; bx /= bl; by /= bl;
+        m = (Vector2){ -(ay + by), ax + bx };
+        ml = sqrtf(m.x*m.x + m.y*m.y);
+        if (ml < 1e-3f) m = (Vector2){ -ay, ax };
+        else { m.x /= ml; m.y /= ml; k1 = 1.0f/fmaxf(0.33f, m.x*-ay + m.y*ax); }              /* mitre length, limited */
+        for (k = 0; k < 4; k++) {
+            float off = (k == 0 ? edge : k == 1 ? core : k == 2 ? -core : -edge)*k1;
+            v[i][k] = (Vector2){ p[i].x + m.x*off + shift, p[i].y + m.y*off + shift };
+        }
+    }
+    rlBegin(AA_TRIANGLES);
+    for (i = 0; i < segs; i++) {
+        int j = (i + 1) % n;
+        for (k = 0; k < 3; k++) {                       /* fringe, core, fringe */
+            float a0 = k == 0 ? 0.0f : peak, a1 = k == 2 ? 0.0f : peak;
+            if (k == 1 && core <= 0) continue;
+            aa_tri(v[i][k], a0, v[j][k], a0, v[j][k + 1], a1, c);
+            aa_tri(v[i][k], a0, v[j][k + 1], a1, v[i][k + 1], a1, c);
+        }
+    }
+    rlEnd();
+}
+static void stroke(Vector2 a, Vector2 b, float w, Color c)           /* every straight piece of a diagram line goes through here */
+{
+    if (fabsf(a.x - b.x) < 0.01f || fabsf(a.y - b.y) < 0.01f) {
+        if (w <= 1.01f) DrawLineV(a, b, c); else DrawLineEx(a, b, w, c);
+    } else {
+        Vector2 p[2]; p[0] = a; p[1] = b;
+        aa_strip(p, 2, false, fmaxf(w, 1.0f), c);
+    }
+}
+static void hline(Vector2 a, Vector2 b, Color c) { stroke(a, b, fmaxf(line_mul, 1.0f), c); }
+/* pieces for a smooth full turn of radius r: no chord strays more than about 0.15 px from the curve */
+static int curve_steps(float r) { return (int)fminf((float)AA_MAXPTS, fmaxf(12.0f, ceilf(PI_F*sqrtf(fmaxf(r, 0.0f)/0.3f)))); }
 static void ellipse_outline(float cx, float cy, float rx, float ry, Color c)
 {
-    int i, n = (int)fmaxf(16.0f, fmaxf(rx, ry)*1.5f);
-    Vector2 p = { cx + rx, cy };
-    for (i = 1; i <= n; i++) {
+    Vector2 p[AA_MAXPTS];
+    int i, n = curve_steps(fmaxf(rx, ry));
+    for (i = 0; i < n; i++) {
         float a = 2.0f*PI_F*(float)i/(float)n;
-        Vector2 q = { cx + rx*cosf(a), cy + ry*sinf(a) };
-        hline(p, q, c); p = q;
+        p[i] = (Vector2){ cx + rx*cosf(a), cy + ry*sinf(a) };
     }
+    aa_strip(p, n, true, fmaxf(line_mul, 1.0f), c);
 }
 static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, c); }
 
@@ -21411,7 +21475,7 @@ static void seg(Vector2 a, Vector2 b, int dashed, float lw, Color c)          /*
 {
     lw *= line_mul;
     if (!dashed) {
-        if (lw <= 1.0f) DrawLineV(a, b, c); else DrawLineEx(a, b, lw, c);
+        stroke(a, b, lw, c);
         return;
     }
     {
@@ -21422,7 +21486,7 @@ static void seg(Vector2 a, Vector2 b, int dashed, float lw, Color c)          /*
         dx /= d; dy /= d;
         for (t = 0; t < d; t += period) {
             float from = t + ((dashed == 1 && t > 0) ? k : 0), t2 = fminf(t + (dashed == 2 ? 1.0f : 8.0f)*k, d);
-            if (t2 > from) DrawLineEx((Vector2){ a.x + dx*from, a.y + dy*from }, (Vector2){ a.x + dx*t2, a.y + dy*t2 }, lw, c);
+            if (t2 > from) stroke((Vector2){ a.x + dx*from, a.y + dy*from }, (Vector2){ a.x + dx*t2, a.y + dy*t2 }, lw, c);
         }
     }
 }
@@ -21449,15 +21513,18 @@ static void draw_head(int tok, Vector2 tip, Vector2 from, Color fg)
     a = (Vector2){ tip.x - dx*depth + px*half, tip.y - dy*depth + py*half };
     b = (Vector2){ tip.x - dx*depth - px*half, tip.y - dy*depth - py*half };
     if (tok == 1) {
-        hline(tip, a, fg); hline(tip, b, fg);
+        Vector2 p[3]; p[0] = a; p[1] = tip; p[2] = b;
+        aa_strip(p, 3, false, fmaxf(line_mul, 1.0f), fg);
     } else if (tok <= 3) {
+        Vector2 p[3]; p[0] = tip; p[1] = a; p[2] = b;
         tri(tip, a, b, tok == 2 ? WHITE : fg);
-        hline(tip, a, fg); hline(tip, b, fg); hline(a, b, fg);
+        aa_strip(p, 3, true, fmaxf(line_mul, 1.0f), fg);
     } else {
         Vector2 far = { tip.x - dx*depth*2, tip.y - dy*depth*2 };
         Color fill = tok == 4 ? WHITE : fg;
         tri(tip, a, b, fill); tri(far, a, b, fill);
-        hline(tip, a, fg); hline(a, far, fg); hline(far, b, fg); hline(b, tip, fg);
+        {   Vector2 p[4]; p[0] = tip; p[1] = a; p[2] = far; p[3] = b;
+            aa_strip(p, 4, true, fmaxf(line_mul, 1.0f), fg); }
     }
 }
 
@@ -21557,6 +21624,26 @@ static float border_px(float lw, float z)
     return fmaxf(1.0f, roundf(lw*2.0f/3.0f*z))*pen;
 }
 
+/* The outline of a state, just outside `r` like raylib's: hard straight sides, smooth corner arcs. */
+static void round_outline(Rectangle r, float rad, float t, Color c)
+{
+    float x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height, mid = rad + t/2, shift = ((int)(t + 0.5f) & 1) ? 0.5f : 0.0f;
+    int k, i, n = (int)fminf(48.0f, (float)(curve_steps(mid) + 3)/4);       /* a quarter turn */
+    DrawRectangleRec((Rectangle){ x0 + rad, y0 - t, r.width - 2*rad, t }, c);
+    DrawRectangleRec((Rectangle){ x0 + rad, y1,     r.width - 2*rad, t }, c);
+    DrawRectangleRec((Rectangle){ x0 - t, y0 + rad, t, r.height - 2*rad }, c);
+    DrawRectangleRec((Rectangle){ x1,     y0 + rad, t, r.height - 2*rad }, c);
+    for (k = 0; k < 4; k++) {                           /* top left, top right, bottom right, bottom left */
+        float cx = (k == 1 || k == 2) ? x1 - rad : x0 + rad, cy = k >= 2 ? y1 - rad : y0 + rad, from = PI_F*(1.0f + 0.5f*(float)k);
+        Vector2 p[50];
+        for (i = 0; i <= n; i++) {
+            float a = from + 0.5f*PI_F*(float)i/(float)n;
+            p[i] = (Vector2){ cx + mid*cosf(a) - shift, cy + mid*sinf(a) - shift };      /* aa_strip adds the shift again */
+        }
+        aa_strip(p, n + 1, false, fmaxf(t, 1.0f), c);
+    }
+}
+
 static void draw_sel_box(Rectangle r)
 {
     DrawRectangleLinesEx((Rectangle){ r.x - 1, r.y - 1, r.width + 2, r.height + 2 }, 2, SELC);
@@ -21578,16 +21665,18 @@ static void draw_special(const Elem *e, Rectangle r)
     Vector2 top = { cx, r.y }, right = { r.x + r.width, cy }, bot = { cx, r.y + r.height }, left = { r.x, cy };
     switch (e->stype) {
     case ST_INITIAL:
-        DrawCircleV((Vector2){ cx, cy }, rad, e->fg);
+        DrawCircleV((Vector2){ cx, cy }, rad - 0.5f, e->fg);
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad - 0.5f, rad - 0.5f, e->fg);          /* smooth rim */
         break;
     case ST_FINAL:
         circle_outline(cx, cy, rad, e->fg);
-        DrawCircleV((Vector2){ cx, cy }, rad*0.6f, e->fg);
+        DrawCircleV((Vector2){ cx, cy }, rad*0.6f - 0.5f, e->fg);
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad*0.6f - 0.5f, rad*0.6f - 0.5f, e->fg);
         break;
     case ST_DECISION:
         if (e->hasbg) { tri(top, right, bot, e->bg); tri(top, bot, left, e->bg); }
-        hline(top, right, e->fg); hline(right, bot, e->fg);
-        hline(bot, left, e->fg); hline(left, top, e->fg);
+        {   Vector2 p[4]; p[0] = top; p[1] = right; p[2] = bot; p[3] = left;
+            aa_strip(p, 4, true, fmaxf(line_mul, 1.0f), e->fg); }
         break;
     case ST_TERMINATION:
         hline((Vector2){ r.x, r.y }, (Vector2){ r.x + r.width, r.y + r.height }, e->fg);
@@ -21813,7 +21902,7 @@ static void draw_elem(Elem *e)
             DrawRectangle((int)(r.x + r.width - t), (int)(r.y + c), (int)t, (int)(r.height - c), e->fg);              /* right (below the fold) */
             DrawRectangle((int)r.x, (int)(r.y + r.height - t), (int)r.width, (int)t, e->fg);                          /* bottom */
             DrawRectangle((int)r.x, (int)r.y, (int)t, (int)r.height, e->fg);                                          /* left */
-            DrawLineEx(tr, fo, t, e->fg); DrawLineEx(fo, rt, t, e->fg);                                               /* the folded corner */
+            stroke(tr, fo, t, e->fg); stroke(fo, rt, t, e->fg);                                               /* the folded corner */
         } else if (e->kind == K_NOTE) {
             float c = fminf(10.0f*z, fminf(r.width, r.height)/2);
             Vector2 tl = { r.x, r.y }, tr = { r.x + r.width - c, r.y }, rt = { r.x + r.width, r.y + c };
@@ -21835,7 +21924,7 @@ static void draw_elem(Elem *e)
         } else if (e->shape == SH_ELLIPSE) {
             ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, e->fg);
         } else if (e->shape == SH_ROUND) {
-            DrawRectangleRoundedLinesEx(r, round_amount(r), 8, e->lw*line_mul, e->fg);
+            round_outline(r, round_amount(r)*fminf(r.width, r.height)/2, e->lw*line_mul, e->fg);
         }
 
         if (z >= LOD_TEXT && r.width > 8) {
@@ -22011,6 +22100,7 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
 
     img = LoadImageFromTexture(t.texture);
     ImageFlipVertical(&img);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);       /* opaque, like UMLet's export: see the screen copy above */
     ok = ExportImage(img, path);
     UnloadImage(img);
     UnloadRenderTexture(t);
@@ -24836,7 +24926,12 @@ int main(int argc, char **argv)
 
         BeginDrawing();
         ClearBackground(WHITE);
+        /* Copy the sheet's colours as they are. Soft edges (text, slanted lines) leave an alpha below 1 in the texture; blending
+         * with it would mix them with white a second time and wash them out. */
+        rlSetBlendFactorsSeparate(1 /*ONE*/, 0 /*ZERO*/, 0, 1, 0x8006 /*ADD*/, 0x8006);
+        BeginBlendMode(BLEND_CUSTOM_SEPARATE);
         DrawTextureRec(rt.texture, (Rectangle){ 0, 0, (float)rt.texture.width, -(float)rt.texture.height }, (Vector2){ 0, 0 }, WHITE);
+        EndBlendMode();
         if (modal || help_open) GuiLock(); else GuiUnlock();          /* raygui widgets below a dialog must not react */
         draw_panel(W, H);
         draw_palette(W, H);

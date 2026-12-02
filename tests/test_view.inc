@@ -32,3 +32,15 @@ APP_TEST(view, screen_line_width_scales_thick_borders_too)
     EXPECT_TRUE(border_px(2, 1) >= line_mul);             /* lw=2 is never thinner than a normal line */
     screen_line = 1.0f; use_screen_lines();
 }
+
+/* smooth curves: enough pieces to look round, and not many more (they set the drawing speed of ellipses) */
+APP_TEST(view, curves_use_just_enough_pieces)
+{
+    float r;
+    for (r = 2.0f; r <= 3000.0f; r *= 1.5f) {
+        int n = curve_steps(r);
+        EXPECT_TRUE(n >= 12 && n <= AA_MAXPTS);
+        if (n < AA_MAXPTS) EXPECT_TRUE(r*(1.0f - cosf(PI_F/(float)n)) <= 0.16f);       /* distance of a chord from the arc */
+    }
+    EXPECT_TRUE(curve_steps(75) < 75);
+}

@@ -776,3 +776,13 @@ exported larger (Sans 278, Serif 258 at 4x). Fix: em 14 plus exact advances for 
 The user finds lines thinner than UMLet's (UMLet runs with `GDK_SCALE=2` there). `--line-width N` (1..6, default 1) widens diagram lines
 on screen at every zoom, thick `lw=` borders and dash patterns with them; exports are byte-identical. Includes palette thumbnails, not the
 grid or the user interface. Timing (308 elements): 8.5 -> 8.7 ms per frame. A trial: the user decides whether to keep it.
+
+## 38. Smooth edges (2026-12-02)
+
+Slanted lines, ellipses, circles, state corners and arrow heads are anti-aliased: `aa_strip()` draws triangles with a 1 px fading fringe
+(raylib's multisampling does not reach render textures). Horizontal and vertical lines stay hard, so they stay sharp.
+Also fixed: soft edges (text already before) left alpha < 1 in the sheet texture, which washed them out on screen and made exported PNGs
+partly transparent. The screen copy now takes the colours as they are; exports are written as RGB, like UMLet's.
+Curves use `curve_steps()` pieces (chord error <= 0.15 px), far fewer than before.
+Timing on the virtual display (software rendering), before -> after: diagrams.uxf 8.5 -> 9.0 ms, 5000 mixed 46 -> 46 ms,
+2000 ellipses 14 -> 32 ms. Not measured on a real graphics card. Text sharpness (glyph stretching) is a separate, open item.
