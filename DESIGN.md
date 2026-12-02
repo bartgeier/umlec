@@ -786,3 +786,10 @@ partly transparent. The screen copy now takes the colours as they are; exports a
 Curves use `curve_steps()` pieces (chord error <= 0.15 px), far fewer than before.
 Timing on the virtual display (software rendering), before -> after: diagrams.uxf 8.5 -> 9.0 ms, 5000 mixed 46 -> 46 ms,
 2000 ellipses 14 -> 32 ms. Not measured on a real graphics card. Text sharpness (glyph stretching) is a separate, open item.
+
+## 39. Lettering like UMLet (2026-12-02)
+
+Diagram text: em 14 in all three fonts (was 15.2 for sans and serif); glyph images made at the whole pixel size shown (up to 48 px,
+`font_exact`), each glyph on a whole pixel, positions from the font's own advances (`amalgam_FontAdvances`, amalgam patch), so widths
+are exact at every zoom (264 / 242 / 343 units for the example sentence, as in UMLet's exports). Replaces the monospaced spacing trick.
+Menus and the text box keep the old drawing. A new letter size costs about 1.6 ms once; redraw time unchanged. User approved.

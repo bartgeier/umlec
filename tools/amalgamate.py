@@ -152,6 +152,20 @@ def _x11_keychar_patches():
     return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
 
 PATCHES += _x11_keychar_patches()
+# Exact (unrounded) glyph advances: raylib keeps them only in whole pixels of the size a font was loaded at.
+_ADV_ANCHOR = "// Load font data for further use\n// NOTE: Requires TTF font memory data and can generate SDF data\nGlyphInfo *LoadFontData("
+PATCHES += [(_ADV_ANCHOR, """// [amalgam patch] Advance of every codepoint in the font's own units; false if the data is no usable TrueType font.
+bool amalgam_FontAdvances(const unsigned char *data, const int *codepoints, int count, unsigned short *out);
+bool amalgam_FontAdvances(const unsigned char *data, const int *codepoints, int count, unsigned short *out)
+{
+    stbtt_fontinfo info;
+    int i, advance, bearing;
+    if (!stbtt_InitFont(&info, (unsigned char *)data, 0)) return false;
+    for (i = 0; i < count; i++) { stbtt_GetCodepointHMetrics(&info, codepoints[i], &advance, &bearing); out[i] = (unsigned short)advance; }
+    return true;
+}
+
+""" + _ADV_ANCHOR)]
 
 # Quiet the compiler for the single file: raylib defines MIN / BIT_CHECK / COLOR_EQUAL in two of its modules with slightly different text
 # (a "redefined" warning once the modules are one file) and a few strstr() results are stored in non-const pointers.

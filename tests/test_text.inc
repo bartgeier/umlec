@@ -85,11 +85,11 @@ APP_TEST(text, colours_and_transparency)
 APP_TEST(font, defaults_are_sans_14_with_the_calibrated_measures)
 {
     EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS);
-    EXPECT_TRUE(doc_px() == FONT_W && fabsf(doc_line() - LINE_H) < 0.001f && fabsf(doc_hmax() - (LINE_H - 3)) < 0.001f);
-    EXPECT_TRUE(fabsf(doc_shift(20)) < 0.001f && fabsf(doc_asc(20) - 0.79f*20) < 0.001f && fabsf(doc_underline(20) - 21) < 0.001f);
+    EXPECT_TRUE(fabsf(doc_px() - 14*FAM_TALL[FAM_SANS]) < 0.001f && fabsf(doc_line() - LINE_H) < 0.001f && fabsf(doc_hmax() - (LINE_H - 3)) < 0.001f);
+    EXPECT_TRUE(fabsf(doc_shift(doc_px()) + FAM_RISE[FAM_SANS]*doc_px() - FAM_RISE[FAM_SANS]*FONT_W) < 0.001f);    /* the calibrated baseline */
     EXPECT_TRUE(fabsf(text_block_top(0, 100, 60, 0, 1) - 105.5f) < 0.001f);
     SETTINGS("fontsize=14\nfontfamily=SansSerif");
-    EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS && doc_px() == FONT_W);
+    EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS && fabsf(doc_px() - 14*FAM_TALL[FAM_SANS]) < 0.001f);
 }
 
 APP_TEST(font, only_whole_lines_count_and_the_first_one_wins)
@@ -116,7 +116,7 @@ APP_TEST(font, only_whole_lines_count_and_the_first_one_wins)
 APP_TEST(font, size_scales_text_but_not_the_fixed_distances)
 {
     SETTINGS("fontsize=28");
-    EXPECT_TRUE(fabsf(doc_px() - 2*FONT_W) < 0.001f);
+    EXPECT_TRUE(fabsf(doc_px() - 28*FAM_TALL[FAM_SANS]) < 0.001f);
     EXPECT_TRUE(fabsf(doc_hmax() - 2*(LINE_H - 3)) < 0.001f && fabsf(doc_line() - (2*(LINE_H - 3) + 3)) < 0.001f);  /* UMLet: height + 3 */
     EXPECT_TRUE(fabsf(text_block_top(0, 0, 200, 0, 1) - (5.5f + (LINE_H - 3 - FONT_W*0.8103f))) < 0.001f);
     EXPECT_TRUE(fabsf(text_block_top(2, 0, 200, 40, 1) - (200 - 40 - 2*(LINE_H - 3)/4)) < 0.001f);
@@ -143,4 +143,26 @@ APP_TEST(font, monospaced_has_the_size_of_umlet)
     EXPECT_TRUE(fabsf(doc_shift(doc_px()) + FAM_RISE[FAM_MONO]*doc_px() - FAM_RISE[FAM_SANS]*FONT_W) < 0.001f);
     SETTINGS("fontfamily=Monospaced\nfontsize=28");
     EXPECT_TRUE(fabsf(doc_px()/FAM_TALL[FAM_MONO] - 28.0f) < 0.001f);
+}
+
+/* line widths are those of UMLet's exports (264 / 242 / 343 units for the example sentence) and grow exactly with the size */
+APP_TEST(font, line_widths_are_exact_at_every_size)
+{
+    static const struct { const char *settings; float width; } C[] = {
+        { "fontfamily=SansSerif", 264.6f }, { "fontfamily=Serif", 243.0f }, { "fontfamily=Monospaced", 344.4f } };
+    const char *t = "Example state machine from original umlet";
+    int i; float z;
+    for (i = 0; i < 3; i++) {
+        SETTINGS(C[i].settings);
+        for (z = 0.5f; z <= 4.0f; z *= 2.0f) EXPECT_TRUE(fabsf(doc_text_w(t, doc_px()*z, FS_REGULAR)/z - C[i].width) < 0.3f);
+    }
+    SETTINGS("fontfamily=SansSerif");
+    EXPECT_TRUE(fabsf(doc_text_w("\xc3\xa4", 20, 0) - doc_text_w("a", 20, 0)) < 0.01f);     /* a-umlaut is as wide as a */
+}
+
+APP_TEST(font, codepoints_are_ascending)
+{
+    int i;
+    if (!font_cps) font_codepoints();
+    for (i = 1; i < font_ncp; i++) EXPECT_TRUE(font_cps[i] > font_cps[i - 1]);
 }

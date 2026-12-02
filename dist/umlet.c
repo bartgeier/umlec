@@ -21256,7 +21256,7 @@ static void font_codepoints(void)
     static const int rg[][2] = {                      /* must match the subset made by tools/make_font.py */
         {0x20,0x7E}, {0xA0,0x17F}, {0x2013,0x2014}, {0x2018,0x201E}, {0x2020,0x2022}, {0x2026,0x2026},
         {0x2030,0x2030}, {0x2039,0x203A}, {0x20AC,0x20AC}, {0x2122,0x2122}, {0x2190,0x2195}, {0x2212,0x2212},
-        {0x2260,0x2262}, {0x2264,0x2265}, {0x221E,0x221E}, {0x25CF,0x25CF}
+        {0x221E,0x221E}, {0x2260,0x2262}, {0x2264,0x2265}, {0x25CF,0x25CF}     /* ascending: searched by halving */
     };
     int i, c, n = 0;
     for (i = 0; i < (int)(sizeof rg/sizeof rg[0]); i++) n += rg[i][1] - rg[i][0] + 1;
@@ -21300,20 +21300,12 @@ static Font font_at_style(float px, int style)
 }
 static Font font_at(float px) { return font_at_style(px, FS_REGULAR); }
 static float font_spacing(float px) { return font_ok ? 0.0f : px/10.0f; }
-/* The rasteriser cuts every advance to whole pixels, which made monospaced lines up to 7 % short. All its glyphs are equally wide
- * (1229 of 2048 units; `px` spans 2320), so the letter spacing can give back exactly what was cut off. */
-static float face_spacing(Font f, float px, int style)
-{
-    if (!font_ok || style/4 != 2 || f.baseSize <= 0) return font_spacing(px);           /* faces 8..11: monospaced */
-    return px*(1229.0f/2320.0f) - (float)f.glyphs[GetGlyphIndex(f, '0')].advanceX*px/(float)f.baseSize;
-}
 static void text_draw_s(const char *s, Vector2 pos, float px, Color c, int style)
 {
     pos.x = roundf(pos.x); pos.y = roundf(pos.y);          /* whole pixels: keeps glyphs crisp */
-    Font f = font_at_style(px, style);
-    DrawTextEx(f, s, pos, px, face_spacing(f, px, style), c);
+    DrawTextEx(font_at_style(px, style), s, pos, px, font_spacing(px), c);
 }
-static float text_w_s(const char *s, float px, int style) { Font f = font_at_style(px, style); return MeasureTextEx(f, s, px, face_spacing(f, px, style)).x; }
+static float text_w_s(const char *s, float px, int style) { return MeasureTextEx(font_at_style(px, style), s, px, font_spacing(px)).x; }
 static void text_draw(const char *s, Vector2 pos, float px, Color c) { text_draw_s(s, pos, px, c, FS_REGULAR); }
 static float text_w(const char *s, float px) { return text_w_s(s, px, FS_REGULAR); }
 
@@ -21366,11 +21358,10 @@ static float doc_k(void)                              /* font size relative to t
     return h->lw/FONT_DEFAULT_SIZE;
 }
 static int doc_family(void) { (void)doc_k(); return style_default ? FAM_SANS : help.halign; }
-/* The em of family `f` at the default size. Monospaced is UMLet's 14 units (measured on its export: 8.4 per character; the usual
- * monospaced fonts all advance 0.6 em). The sans-serif is the calibrated FONT_W, and the serif follows it (not measured yet). */
-static float doc_em(int f) { return f == FAM_MONO ? FONT_DEFAULT_SIZE : FONT_W/FAM_TALL[FAM_SANS]; }
-static float doc_ratio(int f) { return FONT_W/(doc_em(f)*FAM_TALL[f]); }     /* sans-serif glyph size / glyph size of `f` */
-static float doc_px(void) { int f = doc_family(); return doc_em(f)*doc_k()*FAM_TALL[f]; }                      /* glyph size, world units */
+/* UMLet's em is 14 units at the default size in every family (measured on its exports). The text positions were calibrated with a
+ * sans-serif of height FONT_W; baselines stay there: doc_ratio is that height over the real one. */
+static float doc_ratio(int f) { return FONT_W/(FONT_DEFAULT_SIZE*FAM_TALL[f]); }
+static float doc_px(void) { int f = doc_family(); return FONT_DEFAULT_SIZE*doc_k()*FAM_TALL[f]; }              /* glyph size, world units */
 static float doc_hmax(void) { return (LINE_H - 3.0f)*doc_k(); }                                                /* UMLet's textHeightMax */
 static float doc_line(void) { return doc_hmax() + 3.0f; }                                                      /* line pitch */
 /* element text of size `px`: how far to move it down so its baseline is where the sans-serif's would be (0 for sans) */
@@ -21379,8 +21370,70 @@ static float doc_shift(float px) { int f = doc_family(); return px*(FAM_RISE[FAM
 static float doc_asc(float px) { int f = doc_family(); return px*(FAM_RISE[f] - (FAM_RISE[FAM_SANS] - 0.79f)*doc_ratio(f)); }
 /* from the top of the (shifted) text box to the underline: the same distance below the baseline in every family (sans: size + 1) */
 static float doc_underline(float px) { int f = doc_family(); return px*(FAM_RISE[f] + (1.0f - FAM_RISE[FAM_SANS])*doc_ratio(f)) + 1; }
-static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int style) { text_draw_s(s, pos, px, c, doc_family()*4 + style); }
-static float doc_text_w(const char *s, float px, int style) { return text_w_s(s, px, doc_family()*4 + style); }
+
+/* ---- diagram text is set exactly: glyph images are made at the size shown (no stretching), each one is put on a whole pixel,
+ * and the positions add up the font's own advances, so a line has the same width relative to the diagram at every zoom. ---- */
+#define EXACT_MAX 48                                 /* larger text uses the size buckets: stretching does not show there */
+extern bool amalgam_FontAdvances(const unsigned char *data, const int *codepoints, int count, unsigned short *out);
+static Font exact_font[NFACES][EXACT_MAX + 1];
+static bool exact_loaded[NFACES][EXACT_MAX + 1];
+static unsigned short *face_adv[NFACES];             /* advance of font_cps[i] in font units */
+static const float FAM_UNITS[3] = { 2288.0f, 2268.0f, 2320.0f };      /* ascender - descender of the fonts: what `px` spans */
+static float glyph_advance(int face, int cp, float px)
+{
+    int lo = 0, hi, i;
+    if (!face_adv[face]) {
+        if (!font_cps) font_codepoints();
+        face_adv[face] = xrealloc(NULL, sizeof(unsigned short)*(size_t)font_ncp);
+        if (!amalgam_FontAdvances(FONT_DATA[face], font_cps, font_ncp, face_adv[face])) memset(face_adv[face], 0, sizeof(unsigned short)*(size_t)font_ncp);
+    }
+    for (hi = font_ncp - 1; lo <= hi; ) {            /* font_cps is ascending */
+        i = (lo + hi)/2;
+        if (font_cps[i] == cp) return (float)face_adv[face][i]*px/FAM_UNITS[face/4];
+        if (font_cps[i] < cp) lo = i + 1; else hi = i - 1;
+    }
+    return cp == '?' ? 0.5f*px : glyph_advance(face, '?', px);          /* not in the font: drawn as '?' */
+}
+static Font font_exact(int face, float px)
+{
+    int n = (int)(px + 0.5f);
+    if (n < 1) n = 1;
+    if (n > EXACT_MAX) return font_at_style(px, face);
+    if (!exact_loaded[face][n]) {
+        Font f;
+        if (!font_cps) font_codepoints();
+        f = LoadFontFromMemory(".ttf", FONT_DATA[face], FONT_LEN[face], n, font_cps, font_ncp);
+        if (f.texture.id == 0 || f.glyphCount == 0) return font_at_style(px, face);
+        SetTextureFilter(f.texture, TEXTURE_FILTER_BILINEAR);
+        exact_font[face][n] = f; exact_loaded[face][n] = true;
+    }
+    return exact_font[face][n];
+}
+static void doc_text_draw(const char *s, Vector2 pos, float px, Color c, int style)
+{
+    int face = doc_family()*4 + style, i = 0;
+    Font f = font_exact(face, px);
+    float size = f.baseSize > 0 && px <= (float)EXACT_MAX + 0.5f ? (float)f.baseSize : px, x = pos.x;
+    float y = roundf(pos.y + FAM_RISE[face/4]*(px - size));                       /* keep the baseline of the exact size */
+    if (!font_ok) { text_draw_s(s, pos, px, c, face); return; }
+    while (s[i]) {
+        int bytes = 0, cp = GetCodepointNext(s + i, &bytes);
+        if (cp != ' ') DrawTextCodepoint(f, cp, (Vector2){ roundf(x), y }, size, c);
+        x += glyph_advance(face, cp, px);
+        i += bytes > 0 ? bytes : 1;
+    }
+}
+static float doc_text_w(const char *s, float px, int style)
+{
+    int face = doc_family()*4 + style, i = 0;
+    float w = 0;
+    while (s[i]) {
+        int bytes = 0, cp = GetCodepointNext(s + i, &bytes);
+        w += glyph_advance(face, cp, px);
+        i += bytes > 0 ? bytes : 1;
+    }
+    return w;
+}
 
 /* ---- strokes: `line_mul` is the width of a normal line. On screen it is `screen_line` (--line-width, default 1, the same at
  * every zoom); an export uses its own scale. `pen` additionally widens the borders whose width is computed from lw= and zoom
@@ -107336,6 +107389,17 @@ bool IsFontValid(Font font)
             (font.glyphs != NULL));     // Validate glyph data is loaded
 
     // NOTE: Further validations could be done to verify if recs and glyphs contain valid data (glyphs values, metrics...)
+}
+
+// [amalgam patch] Advance of every codepoint in the font's own units; false if the data is no usable TrueType font.
+bool amalgam_FontAdvances(const unsigned char *data, const int *codepoints, int count, unsigned short *out);
+bool amalgam_FontAdvances(const unsigned char *data, const int *codepoints, int count, unsigned short *out)
+{
+    stbtt_fontinfo info;
+    int i, advance, bearing;
+    if (!stbtt_InitFont(&info, (unsigned char *)data, 0)) return false;
+    for (i = 0; i < count; i++) { stbtt_GetCodepointHMetrics(&info, codepoints[i], &advance, &bearing); out[i] = (unsigned short)advance; }
+    return true;
 }
 
 // Load font data for further use
