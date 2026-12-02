@@ -761,3 +761,12 @@ letter shapes differ; the advance (0.6 em) is the same.
 The rasteriser cuts advances to whole pixels, so `face_spacing()` restores the exact monospaced advance. Line pitch with several lines is not verified.
 Also seen in that picture, not yet changed: state corners (UMLet radius = min(20, min(w,h)/5), ours always 20) and arrow heads
 (UMLet length 13 at 30 degrees, ours 10 and narrower).
+
+## 36. State corners and arrow heads like UMLet (2026-12-02)
+
+State radius = min(20, min(w,h)/5) (`StateTypeFacet`); arrow heads: wings of 13 at 30 degrees, diamond twice that depth (`RelationDrawer`).
+Checked against the three `examples/*_setting_from_original_umlet` pictures.
+
+Finding, not yet changed: UMLet's em is 14 for SansSerif and Serif too (note line 264 / 242 units; ours is 15.2 em). Width hides it at
+100 % because the rasteriser cuts advances to whole pixels (270 / 238), but glyphs are 9 % taller and widths grow when zoomed in or
+exported larger (Sans 278, Serif 258 at 4x). Fix: em 14 plus exact advances for all families; changes every diagram's look.

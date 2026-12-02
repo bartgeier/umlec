@@ -193,3 +193,17 @@ APP_TEST(help, table_is_complete)
     file_menu_open = true; help_show(false); help_show(true); EXPECT_TRUE(!file_menu_open);     /* opening it closes the menus */
     help_show(false); EXPECT_TRUE(!help_open);
 }
+
+/* state corners as in UMLet: radius = min(20, min(w,h)/5) in whole units, at every zoom */
+APP_TEST(boxes, state_corner_radius_follows_the_size)
+{
+    static const struct { float w, h, rad; } C[] = { { 90, 40, 8 }, { 40, 90, 8 }, { 100, 100, 20 }, { 300, 200, 20 }, { 90, 44, 8 } };
+    int i; float z;
+    for (z = 0.5f; z <= 2.0f; z += 0.5f)
+        for (i = 0; i < (int)(sizeof C/sizeof C[0]); i++) {
+            Rectangle r = { 0, 0, C[i].w*z, C[i].h*z };
+            cam.zoom = z;
+            EXPECT_TRUE(fabsf(round_amount(r)*fminf(r.width, r.height)/2 - C[i].rad*z) < 0.01f);
+        }
+    cam.zoom = 1;
+}

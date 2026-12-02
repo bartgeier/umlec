@@ -21426,26 +21426,28 @@ static void tri(Vector2 a, Vector2 b, Vector2 c, Color fill)
     DrawTriangle(a, c, b, fill);
 }
 
+/* Arrow ends measured like UMLet's: wings of length 13 at 30 degrees to the line, a diamond twice as deep. */
+#define HEAD_LEN   13.0f
+#define HEAD_DEPTH (HEAD_LEN*0.8660254f)      /* along the line */
+#define HEAD_HALF  (HEAD_LEN*0.5f)            /* to each side */
 static void draw_head(int tok, Vector2 tip, Vector2 from, Color fg)
 {
-    float dx = tip.x - from.x, dy = tip.y - from.y, d = sqrtf(dx*dx + dy*dy), s, px, py;
+    float dx = tip.x - from.x, dy = tip.y - from.y, d = sqrtf(dx*dx + dy*dy), k, depth, half, px, py;
+    Vector2 a, b;
     if (tok <= 0 || d < 1e-3f) return;
     dx /= d; dy /= d;
-    s = fmaxf(8.0f, 10.0f*cam.zoom);
+    k = fmaxf(8.0f, HEAD_LEN*cam.zoom)/HEAD_LEN;          /* never tinier than 8 px on screen */
+    depth = HEAD_DEPTH*k; half = HEAD_HALF*k;
     px = -dy; py = dx;
+    a = (Vector2){ tip.x - dx*depth + px*half, tip.y - dy*depth + py*half };
+    b = (Vector2){ tip.x - dx*depth - px*half, tip.y - dy*depth - py*half };
     if (tok == 1) {
-        Vector2 a = { tip.x - dx*s + px*s*0.45f, tip.y - dy*s + py*s*0.45f };
-        Vector2 b = { tip.x - dx*s - px*s*0.45f, tip.y - dy*s - py*s*0.45f };
         hline(tip, a, fg); hline(tip, b, fg);
     } else if (tok <= 3) {
-        Vector2 a = { tip.x - dx*s + px*s*0.45f, tip.y - dy*s + py*s*0.45f };
-        Vector2 b = { tip.x - dx*s - px*s*0.45f, tip.y - dy*s - py*s*0.45f };
         tri(tip, a, b, tok == 2 ? WHITE : fg);
         hline(tip, a, fg); hline(tip, b, fg); hline(a, b, fg);
     } else {
-        Vector2 m = { tip.x - dx*s*0.7f, tip.y - dy*s*0.7f };
-        Vector2 far = { tip.x - dx*s*1.4f, tip.y - dy*s*1.4f };
-        Vector2 a = { m.x + px*s*0.4f, m.y + py*s*0.4f }, b = { m.x - px*s*0.4f, m.y - py*s*0.4f };
+        Vector2 far = { tip.x - dx*depth*2, tip.y - dy*depth*2 };
         Color fill = tok == 4 ? WHITE : fg;
         tri(tip, a, b, fill); tri(far, a, b, fill);
         hline(tip, a, fg); hline(a, far, fg); hline(far, b, fg); hline(b, tip, fg);
@@ -21535,9 +21537,9 @@ static int handle_cursor(int hx, int hy)
 }
 
 /* raylib wants the roundness as radius / (half the shorter side); UMLet's states have a fixed 20-unit corner radius */
-static float round_amount(Rectangle r)
+static float round_amount(Rectangle r)       /* raylib's "roundness" for a state; UMLet: radius = min(20, min(w,h)/5), whole units */
 {
-    float half = fminf(r.width, r.height)/2, rad = 20.0f*cam.zoom;
+    float side = fminf(r.width, r.height), half = side/2, rad = fminf(20.0f, floorf(side/cam.zoom/5.0f + 0.001f))*cam.zoom;
     return half <= 0 ? 0 : fminf(1.0f, rad/half);
 }
 
