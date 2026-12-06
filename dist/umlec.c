@@ -162,7 +162,7 @@ DEALINGS IN THE FONT SOFTWARE.
  * Further notices (RGFW, stb_image, stb_truetype, stb_rect_pack, stb_image_write, rprand, sinfl/sdefl, minigamepad, ...)
  * are kept unmodified in the comments of the corresponding code below.
  *
- * umlec's own application code: copyright the umlec author(s); a licence has not been chosen yet.
+ * umlec's own application code: MIT licence, see the file LICENSE in the repository (https://github.com/bartgeier/umlec).
  */
 
 /* POSIX/GNU declarations needed by the window layer: must come before ANY system header */

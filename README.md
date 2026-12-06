@@ -1,0 +1,88 @@
+# umlec
+
+A small, fast, native UML editor in C. It reads and writes the `.uxf` files of [UMLet](https://www.umlet.com/)
+and aims to look and behave like it, without Java.
+
+- One program in C99, built on [raylib](https://www.raylib.com/) and raygui.
+- Opens and saves UMLet `.uxf` files, and exports PNG pictures.
+- Looks like UMLet: the same box text, state corners, arrow heads and fonts (Sans, Serif and Monospaced are built in).
+- Smooth on large diagrams, and almost idle when nothing happens.
+
+umlec is written from UMLet's file format and its visible behaviour. It contains no UMLet source code.
+It is **not** made by the UMLet authors.
+
+## Build and run
+
+**Quick way:** the single file `dist/umlec.c` contains everything. You only need a C compiler.
+
+```
+cd dist
+./build.sh              # builds ./umlec next to the script
+./umlec ../diagrams.uxf
+```
+
+On Linux you need the development packages for X11 and OpenGL:
+
+- Arch: `libx11 libxrandr libxinerama libxi libxcursor mesa`
+- Debian / Ubuntu: `libx11-dev libxrandr-dev libxinerama-dev libxi-dev libxcursor-dev libgl-dev`
+
+**From the project sources:**
+
+```
+./build.sh app          # builds ./umlec
+./umlec diagrams.uxf
+```
+
+`third_party/` and `amalgam/` are not in git. The commands that fetch them are in `./build.sh help`.
+
+**Only Linux (X11 / Xwayland) has been tested.** Windows (MinGW) and macOS builds are prepared but untried.
+
+## Use
+
+```
+umlec [file.uxf ...] [--line-width N] [--export out.png [--export-scale S]]
+```
+
+| Option | What it does |
+|---|---|
+| `file.uxf ...` | open one or more diagrams, each in its own tab |
+| `--line-width N` | line width on screen, 1 to 6, default 2 (exports are not affected) |
+| `--export out.png` | draw the diagram to a picture and quit |
+| `--export-scale S` | size of the exported picture, for example `2` |
+| `--trace FILE` | record what the program does (`-` prints it) |
+
+Press **F1** or use **Help** in the toolbar for the table of keyboard shortcuts and mouse actions.
+
+**File settings:** click an empty spot on the sheet and type into the box on the right, as in UMLet.
+For example:
+
+```
+fontsize=14
+fontfamily=Monospaced
+```
+
+`fontfamily` can be `SansSerif`, `Serif` or `Monospaced`. A line only counts if it starts exactly like this.
+
+## Tests
+
+```
+./build.sh test         # 63 unit tests
+./build.sh release      # the thorough check before a release, about 4 minutes
+```
+
+The UI tests drive the program on an invisible display (Xvfb) with events sent to its own window only.
+They never touch your real mouse or keyboard. See [tests/README.md](tests/README.md).
+
+## More
+
+- [DESIGN.md](DESIGN.md): decisions and measurements, in the order they happened.
+- `examples/`: pictures made by the original UMLet, used to compare the drawing.
+
+## Licence
+
+umlec's own code is under the [MIT licence](LICENSE).
+
+It contains, with their notices kept in the code:
+
+- raylib (zlib licence), raygui (zlib licence) and some stb libraries (public domain or MIT),
+- fonts derived from Liberation Sans, Serif and Mono (SIL Open Font License 1.1, see `assets/`).

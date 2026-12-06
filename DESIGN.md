@@ -322,7 +322,7 @@ macOS are in its header comment). Order inside the file: licence notices, `_GNU_
 raylib public header, the application with raygui and the embedded font inlined at their `#include`s, and the raylib
 implementation LAST so none of its macros or helpers can leak into the application code. No name collisions turned up:
 it compiled on the first attempt. The generated file carries the notices for raylib (zlib), raygui (zlib) and the OFL
-text of the font; RGFW/stb notices stay inline in their code. umlec's own licence is NOT chosen yet (the header says so).
+text of the font; RGFW/stb notices stay inline in their code. umlec's own code is under the MIT licence (file `LICENSE`; the header of `dist/umlec.c` says so).
 - Verified on Linux: compiles with gcc and clang, `-std=c99` and `-std=gnu99`, `-O0` and `-O2` (92 warnings under
   `-Wall -Wextra`, all in bundled third-party code, hence `-w`); `--selftest` passes in all four variants; screenshots
   match the multi-file build pixel for pixel except the live fps digits; PNG exports and saved files are byte-identical;
@@ -461,7 +461,7 @@ Findings to record in this document: layer/z-order (first file element on top, `
 1. Update the sections above into the main text of this document; regenerate `dist/umlec.c` after each change (`./build.sh single`).
 2. Verify on Windows and macOS (currently untested; the build lines in `dist/umlec.c` are unverified).
 3. Keep the rule: no real mouse/keyboard injection into the live desktop (window-only XSendEvent tests or selftest only).
-4. Choose a licence for the umlec code (currently none).
+4. ~~Choose a licence for the umlec code.~~ Done: MIT (`LICENSE`).
 
 ### 9.4 Suggested order
 Right-click layer menu (small, requested) -> arrow end texts / `cbase` (fidelity) -> text selection -> palettes -> SVG -> cross-platform verification.
