@@ -1,11 +1,11 @@
-/* umlet.c -- cUmlet: a small native UMLet-style UML editor.
+/* umlec.c -- umlec: a small native UMLet-style UML editor.
  * C99, raylib (amalgamated) + raygui.  See DESIGN.md.
  *
  * Reads/writes UMLet .uxf files (element ids, coordinates, panel_attributes,
  * additional_attributes).  Written from the file format and observable
  * behaviour only; no UMLet source code is used.
  *
- * Usage: umlet [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
+ * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
  */
 #include "amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
@@ -2378,7 +2378,7 @@ static bool save_doc(const char *path, double now)
 }
 
 /* ------------------------------------------------------------------ clipboard
- * Copy puts the selected elements on the clipboard as .uxf text (so it also works between two cUmlet
+ * Copy puts the selected elements on the clipboard as .uxf text (so it also works between two umlec
  * windows, or from a text editor); paste adds them back shifted by 20 units, cascading on repeated
  * pastes, and selects them.  Cut = copy + delete.  All changes go through touch(), so they are undoable. */
 
@@ -3782,11 +3782,11 @@ static void tabs_draw(int W)
 /* --clip-test: opens a tiny window for a moment and checks the OS clipboard round trip (no input is injected) */
 static int clip_window_test(void)
 {
-    const char *probe = "cUmlet clipboard test <diagram><element>\n";
+    const char *probe = "umlec clipboard test <diagram><element>\n";
     const char *got;
     bool ok;
     int i;
-    InitWindow(240, 120, "cUmlet clipboard test");
+    InitWindow(240, 120, "umlec clipboard test");
     SetClipboardText(probe);
     for (i = 0; i < 30; i++) { BeginDrawing(); ClearBackground(WHITE); EndDrawing(); }
     got = GetClipboardText();
@@ -3803,7 +3803,7 @@ static int keymap_test(void)
 {
     const char *letters = "zyxcvsdaef";
     int i;
-    InitWindow(240, 120, "cUmlet keymap");
+    InitWindow(240, 120, "umlec keymap");
     BeginDrawing(); ClearBackground(WHITE); EndDrawing();
     printf("shortcut letter -> physical key (US-position name) the app listens to\n");
     for (i = 0; letters[i]; i++) {
@@ -3831,7 +3831,7 @@ static int keychar_test(void)
     int kc, found = 0, i, col = 0;
     unsigned states[] = { 0x0, 0x1, 0x80, 0x81, 0x4 };
     const char *names[] = { "plain", "Shift", "AltGr", "AltGr+Shift", "Ctrl" };
-    InitWindow(240, 120, "cUmlet keychar");
+    InitWindow(240, 120, "umlec keychar");
     BeginDrawing(); ClearBackground(WHITE); EndDrawing();
     for (kc = 8; kc < 256 && !found; kc++) if (amalgam_keychar_test(kc, 0) == 0xE4) found = kc;
     if (!found) printf("no key producing a-umlaut on this layout; showing key 48 instead\n");
@@ -3889,7 +3889,7 @@ static int cursor_test(void)
         { CUR_DEFAULT, "default" }, { CUR_EW, "left-right" }, { CUR_NS, "up-down" },
         { CUR_NW, "top-left corner" }, { CUR_NE, "top-right corner" }, { CUR_SE, "bottom-right corner" }, { CUR_SW, "bottom-left corner" } };
     int i, f;
-    InitWindow(240, 120, "cUmlet cursor test");
+    InitWindow(240, 120, "umlec cursor test");
     for (i = 0; i < (int)(sizeof cur/sizeof cur[0]); i++) {
         set_cursor(cur[i].id);
         for (f = 0; f < 3; f++) { BeginDrawing(); ClearBackground(WHITE); EndDrawing(); }
@@ -4054,7 +4054,7 @@ int main(int argc, char **argv)
     palettes_init();
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(1280, 800, "cUmlet");
+    InitWindow(1280, 800, "umlec");
     SetExitKey(KEY_NULL);
     SetTargetFPS(bench ? 0 : 60);
     GuiSetStyle(DEFAULT, TEXT_SIZE, 20);
@@ -4074,7 +4074,7 @@ int main(int argc, char **argv)
         int r;
         elem_add("UMLClass", 60, 80, 160, 100, "Shape\n--\n-name: String\n--\n+area(): double", -1);
         elem_add("UMLClass", 60, 260, 160, 60, "Circle\n--\n-radius: double", -1);
-        elem_add("UMLNote", 300, 100, 140, 60, "Welcome to cUmlet!\nEdit text at the right.", -1);
+        elem_add("UMLNote", 300, 100, 140, 60, "Welcome to umlec!\nEdit text at the right.", -1);
         r = elem_add("Relation", 130, 170, 20, 100, "lt=<<-", 6);
         parse_pts(&E[r], "10;90;10;10");
         strcpy(cur_path, "");
@@ -4511,7 +4511,7 @@ int main(int argc, char **argv)
         if (act) { last_activity = GetTime(); shown_fps = GetFPS(); }
         if (dirty) { render_scene(rt, W, H); dirty = false; if (bench) bench_vis += vis_count; }
         if (title_dirty) {
-            snprintf(title, sizeof title, "cUmlet - %s%s", cur_path[0] ? cur_path : "(unsaved)", modified ? " *" : "");
+            snprintf(title, sizeof title, "umlec - %s%s", cur_path[0] ? cur_path : "(unsaved)", modified ? " *" : "");
             SetWindowTitle(title); title_dirty = false;
         }
 

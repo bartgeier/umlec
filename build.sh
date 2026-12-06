@@ -1,31 +1,31 @@
 #!/bin/sh
-# Build cUmlet.  Start without arguments to see the help.
+# Build umlec.  Start without arguments to see the help.
 set -e
 cd "$(dirname "$0")"
 
 usage() {
   cat <<'HELP'
-cUmlet build script
+umlec build script
 
-  ./build.sh app            build raylib, the app and a small demo      -> ./umlet, ./hello
+  ./build.sh app            build raylib, the app and a small demo      -> ./umlec, ./hello
   ./build.sh test           build and run the unit tests                -> tests/run_tests
-  ./build.sh test single    the same tests against dist/umlet.c         -> tests/run_tests
-  ./build.sh single         regenerate dist/umlet.c and compile it      -> dist/umlet_single
+  ./build.sh test single    the same tests against dist/umlec.c         -> tests/run_tests
+  ./build.sh single         regenerate dist/umlec.c and compile it      -> dist/umlec_single
   ./build.sh release        slow, thorough check before a release (about 4 min) -> build/release/
   ./build.sh help           show this help (also: no arguments)
 
 Examples
-  ./build.sh app && ./umlet                    build and start the program
-  ./build.sh app && ./umlet diagrams.uxf       ... and open a diagram
-  ./umlet --trace trace.log diagrams.uxf       record what the program does ("--trace -" prints it)
-  ./umlet --line-width 1 diagrams.uxf          line width on screen (1..6, default 2; exports stay as they are)
+  ./build.sh app && ./umlec                    build and start the program
+  ./build.sh app && ./umlec diagrams.uxf       ... and open a diagram
+  ./umlec --trace trace.log diagrams.uxf       record what the program does ("--trace -" prints it)
+  ./umlec --line-width 1 diagrams.uxf          line width on screen (1..6, default 2; exports stay as they are)
   ./build.sh test --list-tests                 names of all unit tests
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler
   ./build.sh release --ui-runs 1               shorter release check (reports itself as incomplete)
   ./build.sh release --update-pictures         accept an intended change of the drawing
 
-UI tests (they use ./umlet, so build the app first; Linux; with Xvfb installed invisible, 4 at a time, about 1 minute; else about 3)
+UI tests (they use ./umlec, so build the app first; Linux; with Xvfb installed invisible, 4 at a time, about 1 minute; else about 3)
   ./build.sh app && python3 tools/test_files_ui.py
   python3 tools/test_files_ui.py tab_menu_copy_name        one scenario
   python3 tools/test_files_ui.py -j 1                      one after the other (also: UI_JOBS=1)
@@ -59,19 +59,19 @@ if [ "$1" = "release" ]; then
   exec python3 tools/release_check.py "$@"
 fi
 if [ "$1" = "single" ]; then
-  # Single-file distribution: regenerate dist/umlet.c from the project sources and compile it on its own.
+  # Single-file distribution: regenerate dist/umlec.c from the project sources and compile it on its own.
   python3 tools/make_single.py
-  ${CC} -std=gnu99 -O2 -w dist/umlet.c -o dist/umlet_single $LIBS
-  echo "built dist/umlet_single from the single file dist/umlet.c"
+  ${CC} -std=gnu99 -O2 -w dist/umlec.c -o dist/umlec_single $LIBS
+  echo "built dist/umlec_single from the single file dist/umlec.c"
   exit 0
 fi
 if [ "$1" = "test" ]; then
   # Unit tests:  ./build.sh test [single] [utest options, e.g. --filter=undo.*]
   shift
-  if [ "$1" = "single" ]; then      # the same tests against the amalgamated dist/umlet.c
+  if [ "$1" = "single" ]; then      # the same tests against the amalgamated dist/umlec.c
     shift
     python3 tools/make_single.py
-    ${CC} -std=gnu99 -O1 -w -D_GNU_SOURCE -DUMLET_SINGLE tests/tests.c -o tests/run_tests $LIBS
+    ${CC} -std=gnu99 -O1 -w -D_GNU_SOURCE -DUMLEC_SINGLE tests/tests.c -o tests/run_tests $LIBS
   else
     [ build_raylib.o -nt amalgam/raylib_amalgam.c ] || $CC -std=gnu99 -O2 -w -c amalgam/raylib_amalgam.c -o build_raylib.o
     $CC -std=gnu99 -O1 -g -Wall -Wextra tests/tests.c build_raylib.o -o tests/run_tests $LIBS
@@ -79,6 +79,6 @@ if [ "$1" = "test" ]; then
   exec ./tests/run_tests "$@"
 fi
 $CC -std=gnu99 -O2 -w -c amalgam/raylib_amalgam.c -o build_raylib.o
-$CC -std=c99 -O2 -Wall -Wextra -pedantic umlet.c build_raylib.o -o umlet $LIBS
+$CC -std=c99 -O2 -Wall -Wextra -pedantic umlec.c build_raylib.o -o umlec $LIBS
 $CC -std=c99 -O2 -w demo/hello.c build_raylib.o -o hello $LIBS
-echo "built ./umlet and ./hello"
+echo "built ./umlec and ./hello"

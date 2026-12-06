@@ -136,7 +136,7 @@ APP_TEST(font, follows_undo_tabs_and_not_the_palette)
 }
 
 /* UMLet's export of examples/font_setting_from_original_umlet.uxf: monospaced text has an em of 14; the baseline does not move */
-APP_TEST(font, monospaced_has_the_size_of_umlet)
+APP_TEST(font, monospaced_has_the_size_of_umlec)
 {
     SETTINGS("fontfamily=Monospaced");
     EXPECT_TRUE(fabsf(doc_px()/FAM_TALL[FAM_MONO] - 14.0f) < 0.001f);

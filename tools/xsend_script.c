@@ -1,10 +1,10 @@
-/* Test helper: drives ./umlet by sending synthetic key and mouse events to ITS WINDOW ONLY (XSendEvent).
+/* Test helper: drives ./umlec by sending synthetic key and mouse events to ITS WINDOW ONLY (XSendEvent).
  * Nothing touches the real pointer, keyboard focus or any other window.
  * Build: gcc tools/xsend_script.c -o xsend_script -lX11
  * Usage: xsend_script <script-file>
  * Script lines:
  *   cwd DIR                      working directory of the program
- *   app ARGS...                  start the program (UMLET env var overrides the binary) and wait for its window
+ *   app ARGS...                  start the program (UMLEC env var overrides the binary) and wait for its window
  *   wait MS
  *   key KEYSYM [ctrl] [shift]    e.g. key o ctrl / key Return / key Escape
  *   type TEXT                    lowercase letters, digits, '.' (no shift needed)
@@ -18,7 +18,7 @@
  *   menu N                       click File, then menu item N
  *   close                        send WM_DELETE_WINDOW
  * After the last line the program is stopped with SIGTERM (it saves --exit-save and exits); stderr says whether it had exited by itself.
- * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in umlet.c. */
+ * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in umlec.c. */
 #define _GNU_SOURCE
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -42,7 +42,7 @@ static int on_x_error(Display *dp, XErrorEvent *e) { return e->error_code == Bad
 static Window find_win(Window x)
 {
     Window root, parent, *kids = NULL; unsigned n = 0, i; char *name = NULL; Window r = 0;
-    if (XFetchName(d, x, &name) && name) { int ok = !strncmp(name, "cUmlet", 6); XFree(name); if (ok) return x; }
+    if (XFetchName(d, x, &name) && name) { int ok = !strncmp(name, "umlec", 5); XFree(name); if (ok) return x; }
     if (!XQueryTree(d, x, &root, &parent, &kids, &n)) return 0;
     for (i = 0; i < n && !r; i++) r = find_win(kids[i]);
     if (kids) XFree(kids);
@@ -94,7 +94,7 @@ static void key(const char *name, int ctrl, int shift)
 static int expr(const char *t)           /* cx, cy, W, H with +N / -N; or a plain number */
 {
     int base = 0; const char *p = t;
-    if (!strncmp(p, "ed1", 3)) {                        /* middle of the first line of the property editor (see ed_rect() in umlet.c) */
+    if (!strncmp(p, "ed1", 3)) {                        /* middle of the first line of the property editor (see ed_rect() in umlec.c) */
         int ph = H/2 < 150 ? 150 : (H/2 > 420 ? 420 : H/2); base = 72 + ph + 36 + 14; p += 3; }
     else if (!strncmp(p, "cx", 2)) { base = W/2; p += 2; } else if (!strncmp(p, "cy", 2)) { base = H/2; p += 2; }
     else if (p[0] == 'W') { base = W; p++; } else if (p[0] == 'H') { base = H; p++; }
@@ -122,7 +122,7 @@ static void msg_pos(const char *kind, int *x, int *y, int three)
 
 int main(int argc, char **argv)
 {
-    FILE *f; char line[1024]; pid_t pid = 0; const char *bin = getenv("UMLET") ? getenv("UMLET") : "./umlet"; char cwd[1024] = "";
+    FILE *f; char line[1024]; pid_t pid = 0; const char *bin = getenv("UMLEC") ? getenv("UMLEC") : "./umlec"; char cwd[1024] = "";
     int tries;
     if (argc < 2) { fprintf(stderr, "usage: %s <script>\n", argv[0]); return 2; }
     f = fopen(argv[1], "r");
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
         if (!strcmp(cmd, "cwd")) { snprintf(cwd, sizeof cwd, "%s", strtok(NULL, "\r\n")); }
         else if (!strcmp(cmd, "app")) {
             char *args[64]; int n = 1; char *t;
-            args[0] = "umlet";
+            args[0] = "umlec";
             while ((t = strtok(NULL, " \t\r\n")) && n < 60) args[n++] = strdup(t);
             args[n] = NULL;
             pid = fork();

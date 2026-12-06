@@ -1,9 +1,9 @@
 # build output
 *.o
-/umlet
+/umlec
 /hello
 /tests/run_tests
-/umlet_test_tmp/
+/umlec_test_tmp/
 /build/
 # generated
 /amalgam/
@@ -11,10 +11,10 @@
 /shots/
 # fetched sources (re-fetch: see DESIGN.md)
 /third_party/
-# single-file distribution: dist/umlet.c IS tracked (it is what you hand to others); only its build output is ignored
-/dist/umlet_single
-/dist/umlet
-/dist/umlet.exe
+# single-file distribution: dist/umlec.c IS tracked (it is what you hand to others); only its build output is ignored
+/dist/umlec_single
+/dist/umlec
+/dist/umlec.exe
 __pycache__/
 # pictures exported at double size (generated)
 *@2x.png

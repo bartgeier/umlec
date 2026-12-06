@@ -1,4 +1,4 @@
-# cUmlet — Design Document
+# umlec — Design Document
 
 Status: draft, 2026-11-22
 
@@ -17,7 +17,7 @@ for a simple diagram editor. The target is a small native binary for Linux
 | D1 | Language: **C99** for all application code | raylib and raygui are C99; widest compiler support (gcc, clang, tcc, MSVC 2013+). |
 | D2 | GUI/rendering: **raylib** + **raygui** | Built-in 2D drawing, text, Camera2D, input, PNG export. Much faster to build than a sokol + stb stack. |
 | D3 | **Amalgamate raylib first** into `raylib_amalgam.c/.h`, using the **RGFW** backend (pending test build) | Close to "one file, any OS". Drops `raudio` and `rmodels`. RGFW avoids the Objective-C requirement of GLFW on macOS. |
-| D4 | Application code in a single `umlet.c` that `#include`s the amalgam | Build stays `cc umlet.c -o umlet <system libs>`. |
+| D4 | Application code in a single `umlec.c` that `#include`s the amalgam | Build stays `cc umlec.c -o umlec <system libs>`. |
 | D5 | Native file format: UMLet `.uxf` (XML) | Compatibility with existing UMLet diagrams. |
 | D6 | MVP first, parity is a non-goal | Full UMLet markup, custom Java elements and PDF export are out of scope. |
 
@@ -91,7 +91,7 @@ Non-goals: full UMLet parity, Java custom elements, PDF/EPS export.
 
 ## 5.1 Performance requirement
 
-UMLet gets slow with many boxes (user report). cUmlet must stay smooth with
+UMLet gets slow with many boxes (user report). umlec must stay smooth with
 thousands of elements. Design consequences:
 
 - Elements are plain structs in a contiguous array; no per-element objects or widgets.
@@ -106,7 +106,7 @@ thousands of elements. Design consequences:
 
 ### 5.2 MVP status (2026-11-22)
 
-`umlet.c` (~1000 lines, C99, `-Wall -Wextra -pedantic` clean) implements:
+`umlec.c` (~1000 lines, C99, `-Wall -Wextra -pedantic` clean) implements:
 - `.uxf` load/save with UMLet's zoom-level rescaling; ids and unknown elements preserved.
   Verified by round-trip on all 40 `.uxf` files in the UMLet repo (ids, coordinates, text,
   relation points identical; second save is byte-stable).
@@ -120,7 +120,7 @@ thousands of elements. Design consequences:
 - Rendering: scene is drawn into a texture only when something changed; idle frames just
   blit it. Off-screen culling; text skipped below 40% zoom.
 
-Benchmark (`./umlet bench/bN.uxf --bench [--zoom Z]`, whole scene redrawn *every* frame,
+Benchmark (`./umlec bench/bN.uxf --bench [--zoom Z]`, whole scene redrawn *every* frame,
 small ~940x500 window, Intel HD 630, no vsync):
 
 | elements | zoom 1.0 | zoom 0.5 | fit (all visible) |
@@ -132,7 +132,7 @@ Glued relations (done): UMLet's `.uxf` has no attachment field, so attachment is
 geometry. An endpoint (first/last point) within 5 world units of an element's border counts as attached.
 On move, resize and arrow-key nudge the endpoint is re-placed from its fractional position on the
 element (`glue_build` / `glue_update`); relations that are themselves selected move as a whole and
-are not glued. Covered by `./umlet --selftest` (mutation-checked). The 5-unit tolerance is only
+are not glued. Covered by `./umlec --selftest` (mutation-checked). The 5-unit tolerance is only
 validated on synthetic data and grid-snapped placement, not on real user diagrams (UMLet's repo has none).
 Not done: endpoints do not snap to a border when dropped near one; ellipse/rounded shapes use their
 bounding rectangle as the border; glue is not shown visually.
@@ -148,7 +148,7 @@ Palette items are our own content, compatible with UMLet ids/markup; UMLet's pal
 Not done: user-defined palettes / loading palette `.uxf` files, sequence/activity/component palettes
 (need UMLet's `UMLSequenceAllInOne`-style custom elements), palette preview caching (redrawn each frame).
 
-Testing: `./umlet --selftest` (glue + palette logic, no window). `tools/xtest_drive.c` injects real
+Testing: `./umlec --selftest` (glue + palette logic, no window). `tools/xtest_drive.c` injects real
 pointer events through XTest (build: `gcc tools/xtest_drive.c -o xtest_drive -lX11 -lXtst`; run
 `./xtest_drive drag|click|dblclick|sheetdbl|move <outdir>` from the project root) and the app's `--exit-save` /
 `--shot-frame` hooks capture the result. Verified this way: single click places nothing, palette double-click places at the view centre,
@@ -171,11 +171,11 @@ Undo/redo (done): Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z and toolbar buttons (greyed out 
 - After undo/redo the elements that differ from the state being left are selected (undo of a delete
   selects what came back). The window-title `*` follows "differs from the last saved state".
 - Saving or loading resets/anchors history (`undo_reset`, `save_doc`).
-- Measured (`./umlet --undobench file.uxf`, ~40k elements): snapshot 8 ms / 5.7 MB; commit after moving
+- Measured (`./umlec --undobench file.uxf`, ~40k elements): snapshot 8 ms / 5.7 MB; commit after moving
   one element 3.5 ms, +0 MB; after deleting element 0, +0 MB; worst case "move everything" 19 ms / 11 MB
   per step (so ~17 such steps fit the budget); undo/redo 7-13 ms.
 - Not undoable: selection, view (pan/zoom), and the palette choice. The history is not saved to disk.
-- Tested by `./umlet --selftest` (mutation-checked: 4 deliberately broken variants all fail it) and by
+- Tested by `./umlec --selftest` (mutation-checked: 4 deliberately broken variants all fail it) and by
   real key/mouse input via `tools/xtest_drive.c` modes `undo`, `redo`, `type`, `undotype`.
 
 Embedded font (done): "cUmlet Sans", a 23.5 KB subset (375 glyphs: Latin, Latin-1, Latin Extended-A, typographic
@@ -193,7 +193,7 @@ PNG export (done): toolbar "PNG" button or Ctrl+E (Shift / Ctrl+Shift+E = 2x). R
 writes `<diagram>.png` / `<diagram>@2x.png` next to the `.uxf` (`diagram.png` in the current directory for an
 unsaved diagram). At scale > 1 stroke widths scale too. The scale is reduced automatically past 16384 px per
 side or 64 Mpx (the status line says so); below 40 % scale, text is not drawn (same level-of-detail rule as
-the canvas). CLI: `./umlet file.uxf --export out.png [--export-scale 2]`. No file dialog yet (fixed name).
+the canvas). CLI: `./umlec file.uxf --export out.png [--export-scale 2]`. No file dialog yet (fixed name).
 Tested with the CLI on UMLet's palette files, and with real input (`xtest_drive` modes `export`,
 `export2x`, `exportbtn`) including a check (`tools/png_info.py`) that a selected element leaves no selection
 colour in the image.
@@ -221,7 +221,7 @@ attribute them (traced runs were always correct; 27 consecutive later runs passe
 
 Clipboard (done): Ctrl+C / Ctrl+X / Ctrl+V (Cmd on macOS) on elements.
 - Copy serialises the selected elements as `.uxf` text (same writer as Save, `uxf_to_string(true)`) into an
-  internal buffer and the OS clipboard, so it also works between two cUmlet windows, and a `.uxf` snippet from a
+  internal buffer and the OS clipboard, so it also works between two umlec windows, and a `.uxf` snippet from a
   text editor can be pasted. Paste parses that text (`uxf_parse`, which handles UMLet's zoom-level rescaling),
   appends the elements shifted by 20 units (growing by 20 per repeated paste since the last copy) and selects
   only them. Cut = copy + delete. Everything goes through `touch()`, so each is one undo step.
@@ -233,7 +233,7 @@ Clipboard (done): Ctrl+C / Ctrl+X / Ctrl+V (Cmd on macOS) on elements.
   `uxf_to_string`; verified byte-identical output against the previous build on 42 files.
 - Tests: `--selftest` (copy only the selection, escaping of `< > &`, offsets/cascade, relation geometry,
   zoom-level rescale on paste, garbage rejected, undo of paste/cut; 5 deliberately broken variants all fail it)
-  and `./umlet --clip-test` (OS clipboard round trip through the window layer; it opens a small window and
+  and `./umlec --clip-test` (OS clipboard round trip through the window layer; it opens a small window and
   overwrites the user's clipboard). The key handling in the main loop (Ctrl+C/X/V) has NOT been exercised with
   real key events: the user asked not to inject input into the live desktop (see test-harness notes).
 
@@ -244,7 +244,7 @@ physical key currently produces that letter, falls back to the US position if un
 and refreshes about once a second so a layout switch while running works. raylib's `GetKeyName()` is not
 implemented for the RGFW backend, so `tools/amalgamate.py` patches it in using RGFW's own
 `RGFW_physicalToMappedKey()` (X11: `XkbKeycodeToKeysym`, group 0; Windows: `ToUnicodeEx`). Text typed into the
-editor was never affected (it uses character events). `./umlet --keymap` prints the active bindings. Verified on
+editor was never affected (it uses character events). `./umlec --keymap` prints the active bindings. Verified on
 this machine's Swiss layout (Ctrl+Z -> physical Y position, Ctrl+Y -> physical Z position) but NOT with a real
 key press (no input injection into the live desktop). Caveats: only X11 group 0 is consulted (a second layout
 group with a different letter arrangement is not tracked); macOS (RGFW Cocoa) and Windows paths are untested.
@@ -257,7 +257,7 @@ Swiss-keyboard session - it falls back to `XkbKeycodeToKeysym` at levels 0 and 1
 character (AltGr+a-umlaut gave a-umlaut, not `{`; `[ ] \ @ # | ~` were unreachable). `tools/amalgamate.py` now patches
 that fallback to call a new helper `amalgam_x11_keychar()` which uses `XLookupString` with the complete key state
 (modifiers + layout group; Latin-1 bytes, Unicode keysyms, EuroSign; Ctrl combinations produce no character). It also
-no longer queues a bogus code point 0 for non-printable keys. `./umlet --keychar` feeds synthetic key states to that
+no longer queues a bogus code point 0 for non-printable keys. `./umlec --keychar` feeds synthetic key states to that
 helper against the real keymap (no key events involved) and lists what plain/Shift/AltGr produce: on the Swiss
 layout AltGr+a-umlaut = `{` and AltGr yields `} [ ] \ @ # | ~ EUR << >>` etc., all inside the embedded font subset.
 On Windows AltGr is reported as Ctrl+RightAlt, so "ctrl" is now ignored while RightAlt is down (otherwise AltGr
@@ -281,7 +281,7 @@ Dead keys (done, Linux/X11): the key-press fallback patch now lives in `tools/x1
 the embedded font covers) and is spliced into RGFW by `tools/amalgamate.py`. A dead key produces nothing and is
 remembered; the next character is combined with it. Dead key + space, or the same dead key twice, gives the accent
 itself; an impossible pair gives the accent followed by the letter (`~` `e` -> `~e`); keys that produce no character
-(Backspace, Enter, arrows) cancel a pending dead key, pure modifiers do not. `./umlet --keychar` lists the dead keys
+(Backspace, Enter, arrows) cancel a pending dead key, pure modifiers do not. `./umlec --keychar` lists the dead keys
 of the current layout and runs "dead key, then a / e / dead key again" through the real keymap (Swiss layout verified:
 `^`+a = a-circumflex, `"`+a = a-umlaut, acute+e = e-acute, `~`+a = a-tilde ...). The accent table is also unit-tested
 in `--selftest`. Not covered: compose sequences (Multi_key), IME input, accents whose stand-alone form is not in the
@@ -310,19 +310,19 @@ a window that was uncovered on a non-compositing X server). Whatever wakes the l
   X11/Wayland/Windows; elsewhere a short sleep, because RGFW's macOS wait passes milliseconds to a seconds API.
 - Idle mode is off for scripted runs (`--frames`, `--shot`, `--bench`) so they keep counting frames.
 - The toolbar fps figure is only refreshed while busy (it would otherwise show a meaningless low number).
-- Measured (`./umlet --run-seconds N`; CPU of a 3 s vs a 13 s idle run): sample diagram 0.08 % of one core
+- Measured (`./umlec --run-seconds N`; CPU of a 3 s vs a 13 s idle run): sample diagram 0.08 % of one core
   (was 8.4 %), 40k-element diagram 0.9 % (the remainder is a few O(n) selection scans per repaint).
 - Wake-up verified with synthetic pointer events sent to the app's own window only (`tools/xsend_motion.c`, XSendEvent,
   no XTest): 0 event-ended waits without events, 2 with three events (the third arrived inside the busy window).
   NOT verified with real input (cursor blink needs a focused editor; macOS/Windows paths untested).
 
-Single-file build (done): `python3 tools/make_single.py` (or `./build.sh single`) writes `dist/umlet.c`, one 4.5 MB / ~97k-line
+Single-file build (done): `python3 tools/make_single.py` (or `./build.sh single`) writes `dist/umlec.c`, one 4.5 MB / ~97k-line
 C file that needs nothing but a C compiler and the system graphics libraries (build commands for Linux, Windows/MinGW and
 macOS are in its header comment). Order inside the file: licence notices, `_GNU_SOURCE` (before any system header),
 raylib public header, the application with raygui and the embedded font inlined at their `#include`s, and the raylib
 implementation LAST so none of its macros or helpers can leak into the application code. No name collisions turned up:
 it compiled on the first attempt. The generated file carries the notices for raylib (zlib), raygui (zlib) and the OFL
-text of the font; RGFW/stb notices stay inline in their code. cUmlet's own licence is NOT chosen yet (the header says so).
+text of the font; RGFW/stb notices stay inline in their code. umlec's own licence is NOT chosen yet (the header says so).
 - Verified on Linux: compiles with gcc and clang, `-std=c99` and `-std=gnu99`, `-O0` and `-O2` (92 warnings under
   `-Wall -Wextra`, all in bundled third-party code, hence `-w`); `--selftest` passes in all four variants; screenshots
   match the multi-file build pixel for pixel except the live fps digits; PNG exports and saved files are byte-identical;
@@ -333,7 +333,7 @@ text of the font; RGFW/stb notices stay inline in their code. cUmlet's own licen
 - Rebuilding everything from scratch needs the pinned sources (not in the repo, `third_party/` is ignored): raylib commit
   `f5994221b4a1b57cae9e2f8871503cd309e12f14` (6.5.0), raygui `2a3c4790c6a887075ee192e44892916ed210c2e6`, Liberation Sans 2.1.5
   and `pip install fonttools`; then `tools/amalgamate.py`, `tools/make_font.py`, `tools/make_x11_keychar.py` (only when the
-  accent table changes), `tools/make_single.py`. `dist/umlet.c` is committed so that a fresh checkout can build without any of that.
+  accent table changes), `tools/make_single.py`. `dist/umlec.c` is committed so that a fresh checkout can build without any of that.
 
 Resize handles (done): a single selected box now shows eight handles - the four corners and the middle of each side - and
 any of them can be dragged. A side handle changes one dimension only; a left/top handle moves that edge while the opposite
@@ -353,7 +353,7 @@ point UP at the bottom corners (reported by the user). Each corner now uses its 
 `amalgam_SetMouseCursorRGFW()` (an amalgam patch that sets RGFW's standard cursor by RGFW number, since raylib's
 `MOUSE_CURSOR_*` has no NW/NE/SE/SW); the patch carries compile-time checks that RGFW's numbering is still 9/11/13/15, so a
 renumbering upstream breaks the build instead of showing wrong cursors. Side handles keep the double-headed arrows.
-`handle_cursor()` is unit-tested; `./umlet --cursor-test` sets every cursor on a real window (smoke test). What the cursor
+`handle_cursor()` is unit-tested; `./umlec --cursor-test` sets every cursor on a real window (smoke test). What the cursor
 LOOKS like cannot be captured by a screenshot: checked by reading RGFW's X11 table (SE -> bottom_right_corner etc.), and by the user.
 
 Arrow editing (done, modelled on UMLet): a single selected arrow shows a filled circle at each end and at each joint, and a
@@ -403,12 +403,12 @@ Known gaps / next steps:
 - Culling is a linear scan (cost grows with total element count even if few are visible);
   add the spatial grid when needed. Hit-testing is also linear (only on click).
 - Markup keys such as `m1/m2/r1/r2` (relation labels) are ignored.
-- Only Linux/X11 verified. `umlet.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
+- Only Linux/X11 verified. `umlec.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
 
 ## 6. Architecture (sketch)
 
 ```
-umlet.c
+umlec.c
   #include "raylib_amalgam.h"   (+ raygui)
   model     : Element[], Relation[], undo stack
   markup    : text -> layout/draw commands
@@ -425,7 +425,7 @@ raygui text boxes are basic, so the multi-line properties editor is hand-written
 2. ~~Write the amalgamation script; produce `raylib_amalgam.c/.h`.~~ Done.
 3. ~~Test-build a demo window on Linux.~~ Done.
 4. ~~Add raygui.~~ Done (in the demo).
-5. ~~Implement `umlet.c` MVP.~~ Done (see 5.2).
+5. ~~Implement `umlec.c` MVP.~~ Done (see 5.2).
 6. ~~Add `build.sh`~~ Done (Linux verified; macOS/Windows branches untested).
 7. ~~Sample `.uxf` files~~ Done: `tools/gen_bench.py`, plus UMLet's own palettes (in `third_party/`, GPL, test use only).
 
@@ -458,10 +458,10 @@ Findings to record in this document: layer/z-order (first file element on top, `
 5. Optional native Windows file dialog.
 
 ### 9.3 Housekeeping
-1. Update the sections above into the main text of this document; regenerate `dist/umlet.c` after each change (`./build.sh single`).
-2. Verify on Windows and macOS (currently untested; the build lines in `dist/umlet.c` are unverified).
+1. Update the sections above into the main text of this document; regenerate `dist/umlec.c` after each change (`./build.sh single`).
+2. Verify on Windows and macOS (currently untested; the build lines in `dist/umlec.c` are unverified).
 3. Keep the rule: no real mouse/keyboard injection into the live desktop (window-only XSendEvent tests or selftest only).
-4. Choose a licence for the cUmlet code (currently none).
+4. Choose a licence for the umlec code (currently none).
 
 ### 9.4 Suggested order
 Right-click layer menu (small, requested) -> arrow end texts / `cbase` (fidelity) -> text selection -> palettes -> SVG -> cross-platform verification.
@@ -551,7 +551,7 @@ From UMLet's source (`HorizontalAlignFacet`, `VerticalAlignFacet`, `TextPrintFac
 
 ## 15. Files saved by UMLet at another zoom level (2026-11-24)
 
-Bug found by the user: `diagrams.uxf` re-saved by UMLet (after renaming a state) showed up garbled in cUmlet. UMLet had saved it with
+Bug found by the user: `diagrams.uxf` re-saved by UMLet (after renaming a state) showed up garbled in umlec. UMLet had saved it with
 `<zoom_level>2</zoom_level>` (its view was at 20 %). In such a file `x y w h` are at the file's zoom (we scale them by 10/zoom_level, as before),
 but the points of a relation (`additional_attributes`) are ALWAYS at 100 % (UMLet `Relation.toDefaultZoom`: "ignoring zoom-level from now
 on") - we multiplied them by 5 as well, so every arrow came out five times too long. Fixed in `uxf_parse`; selftest with a zoom-2 file
@@ -562,7 +562,7 @@ Our own saves always write zoom_level 10.
 ## 16. Which element does a click pick? (2026-11-24)
 
 Bug found by the user: in `diagrams.uxf` the small initial state (10x10 at zoom 2, i.e. 50x50) lies inside the big `IDLE_ABC` state. UMLet
-selects the initial state when you click it, cUmlet selected the state. I had picked "the element drawn on top"; UMLet does not
+selects the initial state when you click it, umlec selected the state. I had picked "the element drawn on top"; UMLet does not
 (`ElementUtils.checkForOverlap`): of the elements under the pointer, the one with the HIGHEST LAYER wins; inside a layer the SMALLEST
 one by area; only then stacking. `hit_test()` now does that; an arrow counts only within 6 px of its line, and an arrow that is the
 only selected element keeps the click against other arrows (UMLet issue #260). Drawing order is unchanged (layer, then file order).
@@ -581,7 +581,7 @@ element (`uid`) and the editor has focus (`ed_sel()`); anything else silently dr
 - Drawing: light-blue highlight per line behind the text (a selected line break gets a small stub).
 - Found on the way: raylib/RGFW's `GetClipboardText()` returned an UNTERMINATED string when our own program owns the clipboard (text copied inside
   the app and pasted back showed garbage after it). Fixed with an amalgam patch (`tools/amalgamate.py`, `RGFW_readClipboard`): +1 byte and a NUL.
-  The amalgam was regenerated; the single file `dist/umlet.c` contains the fix.
+  The amalgam was regenerated; the single file `dist/umlec.c` contains the fix.
 - Tests: selftest (selection model, word rules, UTF-8 moves, deleting) and 5 UI scenarios (`editor_*`). Not done: scrolling a long text inside the
   editor, the vertical position memory of Up/Down, undo of a selection (selection is simply dropped), drag-and-drop of selected text.
 - Test-harness note: scenarios with a long script need `FRL` (more frames): with `--frames 520` the program could already have exited when the last
@@ -597,18 +597,18 @@ Not done: selecting text inside the tab itself.
 
 ## 18. Building the single file (2026-11-25)
 
-The user compiled `dist/umlet.c` with a bare `gcc umlet.c -o umlet` and got ~1000 "undefined reference" errors (math, X11, GLX): the library flags
+The user compiled `dist/umlec.c` with a bare `gcc umlec.c -o umlec` and got ~1000 "undefined reference" errors (math, X11, GLX): the library flags
 were missing, not a code problem. Changes: `dist/build.sh` (picks the right line for Linux / macOS / MSYS2), a clearer note at the top of the
 file, and amalgam patches that remove the 6 warnings a plain compile used to print (MIN / BIT_CHECK / COLOR_EQUAL redefinitions guarded with
-`#ifndef`, three `strstr` results cast). A plain `gcc umlet.c ... -l...` now prints no warnings on gcc 16 (clang prints a few of its own).
+`#ifndef`, three `strstr` results cast). A plain `gcc umlec.c ... -l...` now prints no warnings on gcc 16 (clang prints a few of its own).
 Still untested on Windows and macOS.
 
 ## 19. Unit tests in tests/ with utest.h (2026-11-29)
 
-The tests left `umlet.c`: the single `selftest()` function and `--selftest` are gone. `./build.sh test [single] [--filter=...]` runs 40 named
+The tests left `umlec.c`: the single `selftest()` function and `--selftest` are gone. `./build.sh test [single] [--filter=...]` runs 40 named
 tests (see `tests/README.md`). Earlier sections of this document that say "selftest" refer to these tests.
-- Framework utest.h (public domain, commit fc4715d), vendored unchanged. It must be included BEFORE `umlet.c` (it uses names that raylib
-  defines as macros). One translation unit: `tests/tests.c` includes `umlet.c` (main renamed) and `test_*.inc`.
+- Framework utest.h (public domain, commit fc4715d), vendored unchanged. It must be included BEFORE `umlec.c` (it uses names that raylib
+  defines as macros). One translation unit: `tests/tests.c` includes `umlec.c` (main renamed) and `test_*.inc`.
 - Migration: the old blocks were sliced by a script into topic files; all 312 old checks are there (the old "temp folder removed" check is
   now `tree_remove()`), and a line comparison found one lost setup call (`palettes_init`), fixed. Each test starts from `reset_world()`.
   Verified: all pass alone, in random orders, under AddressSanitizer + UBSan (including raylib), and 5 deliberate breakages are each caught
@@ -631,7 +631,7 @@ Result: 191-192 s, three full runs with 43/43. Remaining overhead: start-up, fix
 ## 21. Release check (2026-11-29)
 
 `./build.sh release` (`tools/release_check.py`, steps in tests/README.md): the thorough counterpart of the fast `./build.sh test`. Verified to
-fail on a stale dist/umlet.c, on a compiler warning and on a 0.5-unit change of the text line spacing (it also found a stale amalgam on its first
+fail on a stale dist/umlec.c, on a compiler warning and on a 0.5-unit change of the text line spacing (it also found a stale amalgam on its first
 run). Reference pictures in tests/pictures/ are our own exports (`tools/png_same.c`, tolerance 2 per channel). (The empty history circles first seen in the reference
 picture are fixed: section 26.)
 
@@ -720,7 +720,7 @@ These are UMLet's `<help_text>`: free text with lines such as `fontfamily=` / `f
 The two lines in the file settings now change the drawing. Rules as in UMLet (`HelpPanelChanged`): only whole lines (not after `//` or a
 blank), the first matching line decides; `fontfamily=` exactly `SansSerif`, `Serif` or `Monospaced`; defaults SansSerif 14 (sizes clamped 4..100).
 - Fonts built in: subsets of Liberation Sans, Serif and Mono, four styles each, renamed "cUmlet Sans / Serif / Mono" (OFL);
-  `tools/make_font.py` generates all twelve. `font_data.h` grew from 0.5 to 1.5 MB, `dist/umlet.c` from 4.9 to 5.9 MB.
+  `tools/make_font.py` generates all twelve. `font_data.h` grew from 0.5 to 1.5 MB, `dist/umlec.c` from 4.9 to 5.9 MB.
 - Scaling: size/14 times the calibrated measures; line pitch = UMLet's height + 3, dividers and border distances stay fixed; families are
   placed so that baselines match the sans-serif (`doc_*` functions). With no settings the exports are pixel-identical to before.
 - Palette thumbnails and the user interface always use the default font. Elements are not resized: big fonts overflow, as in UMLet.
@@ -754,7 +754,7 @@ No UI test had seen it because `--frames` switches dozing off: the `doze_loses_n
 
 ## 35. Monospaced size checked against UMLet (2026-12-02)
 
-`examples/font_setting_from_original_umlet.uxf/.png` (the user's UMLet, `fontfamily=Monospaced`): cUmlet's text was about 9 % too wide.
+`examples/font_setting_from_original_umlet.uxf/.png` (the user's UMLet, `fontfamily=Monospaced`): umlec's text was about 9 % too wide.
 UMLet's em is 14 there (8.4 units per character); ours followed the sans-serif calibration (15.2). Monospaced now uses 14; baselines stay.
 Sans-serif and serif are unchanged (no new export to measure them). UMLet used the system's monospaced font (JetBrains Mono here), so the
 letter shapes differ; the advance (0.6 em) is the same.
@@ -810,3 +810,11 @@ The user saw note text too low. Cause: section 39 shrank the letters but kept th
 text use the same Hmax). Line boxes and dividers did not move. `doc_text_draw` rounds the baseline (raylib cuts the ascent to whole
 pixels). State outlines were 1 unit outside their box, which made their text look low; they now lie on the edge.
 The earlier "positions match" check had only compared 100 % exports, where rounding hid the 1.3 units.
+
+## 43. The project is called umlec (2026-12-06)
+
+Renamed from cUmlet: the program is `./umlec`, the sources are `umlec.c` and `dist/umlec.c`, the environment variables are
+`UMLEC` / `UMLEC_BIN` / `UMLEC_SINGLE`, the window title starts with "umlec". Test helpers find the window by that title.
+Unchanged on purpose: `program="umlet"` in `.uxf` files (UMLet's file format), every mention of the original UMLet, and the
+embedded font family names "cUmlet Sans / Serif / Mono" (the font tools are not installed here; renaming them would need
+`tools/make_font.py` to be run again). Old binaries `./umlet`, `dist/umlet_single` are no longer built.

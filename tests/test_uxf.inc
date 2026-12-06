@@ -33,44 +33,44 @@ static const char *WITH_SETTINGS = "<diagram program=\"umlet\" version=\"15.1\">
 APP_TEST(settings, are_loaded_saved_and_reloaded_unchanged)
 {
     Str s;
-    put_file("umlet_test_settings.uxf", WITH_SETTINGS);
-    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    put_file("umlec_test_settings.uxf", WITH_SETTINGS);
+    ASSERT_TRUE(load_uxf("umlec_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, SETTINGS_TEXT);                      /* entities decoded, CRLF becomes LF */
     EXPECT_EQ(nE, 1);
     s = uxf_to_string(false);
     EXPECT_TRUE(strstr(s.s, "<help_text>fontfamily=Monospaced\n// a note with &lt;brackets&gt; &amp; \"quotes\"\n\n  indented</help_text>") != NULL);
     EXPECT_TRUE(strstr(s.s, "<help_text>") < strstr(s.s, "<zoom_level>"));                                /* where UMLet puts it */
-    ASSERT_TRUE(save_uxf("umlet_test_settings.uxf"));
+    ASSERT_TRUE(save_uxf("umlec_test_settings.uxf"));
     free(s.s); clear_all();
     EXPECT_STREQ(help_doc()->text, SETTINGS_DEFAULT);
-    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    ASSERT_TRUE(load_uxf("umlec_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, SETTINGS_TEXT);
-    remove("umlet_test_settings.uxf");
+    remove("umlec_test_settings.uxf");
 }
 
 APP_TEST(settings, a_diagram_without_them_shows_the_comment_lines)
 {
     Str s;
     text_set(help_doc(), "old", 3);
-    put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><zoom_level>10</zoom_level></diagram>");
-    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    put_file("umlec_test_settings.uxf", "<diagram program=\"umlet\"><zoom_level>10</zoom_level></diagram>");
+    ASSERT_TRUE(load_uxf("umlec_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, "// fontsize=14\n// fontfamily=SansSerif\n// fontfamily=Serif\n// fontfamily=Monospaced");
     EXPECT_TRUE(doc_k() == 1.0f && doc_family() == FAM_SANS);           /* comments: nothing is set */
     s = uxf_to_string(false);
     EXPECT_TRUE(strstr(s.s, "help_text") == NULL);                      /* unchanged: not written (UMLet's rule) */
     free(s.s);
     text_set(help_doc(), "", 0);                                        /* emptied by the user: that is kept */
-    ASSERT_TRUE(save_uxf("umlet_test_settings.uxf"));
-    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    ASSERT_TRUE(save_uxf("umlec_test_settings.uxf"));
+    ASSERT_TRUE(load_uxf("umlec_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, "");
     text_set(help_doc(), &SETTINGS_DEFAULT[3], (int)strlen(SETTINGS_DEFAULT) - 3);      /* first line uncommented */
     s = uxf_to_string(false);
     EXPECT_TRUE(strstr(s.s, "<help_text>fontsize=14\n// fontfamily=") != NULL);
     free(s.s);
-    put_file("umlet_test_settings.uxf", "<diagram program=\"umlet\"><help_text/><zoom_level>10</zoom_level></diagram>");
-    ASSERT_TRUE(load_uxf("umlet_test_settings.uxf"));
+    put_file("umlec_test_settings.uxf", "<diagram program=\"umlet\"><help_text/><zoom_level>10</zoom_level></diagram>");
+    ASSERT_TRUE(load_uxf("umlec_test_settings.uxf"));
     EXPECT_STREQ(help_doc()->text, "");
-    remove("umlet_test_settings.uxf");
+    remove("umlec_test_settings.uxf");
 }
 
 APP_TEST(settings, copy_and_paste_of_elements_leaves_them_alone)

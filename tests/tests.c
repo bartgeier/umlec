@@ -1,16 +1,16 @@
-/* tests.c -- the unit tests of cUmlet, run with utest.h.   Build and run:  ./build.sh test      (see tests/README.md)
+/* tests.c -- the unit tests of umlec, run with utest.h.   Build and run:  ./build.sh test      (see tests/README.md)
  *
- * The application keeps its functions `static`, so the tests are ONE translation unit with it: umlet.c is included here (its main() renamed
+ * The application keeps its functions `static`, so the tests are ONE translation unit with it: umlec.c is included here (its main() renamed
  * out of the way) and the topic files test_*.inc follow.  No window is opened; everything tested is plain logic.
  *
- * Define UMLET_SINGLE to run the same tests against the amalgamated single file dist/umlet.c (which contains raylib itself). */
+ * Define UMLEC_SINGLE to run the same tests against the amalgamated single file dist/umlec.c (which contains raylib itself). */
 #include "utest.h"                 /* FIRST: it uses names such as GREEN and RESET that raylib defines as macros */
 
-#define main umlet_app_main
-#ifdef UMLET_SINGLE
-#include "../dist/umlet.c"
+#define main umlec_app_main
+#ifdef UMLEC_SINGLE
+#include "../dist/umlec.c"
 #else
-#include "../umlet.c"
+#include "../umlec.c"
 #endif
 #undef main
 
@@ -42,7 +42,7 @@ static void reset_world(void)
 #define ABSY(i, k) (E[i].y + E[i].pts[k].y)
 
 /* a temporary folder (in the working directory) for the tests of the file dialog and of opening / saving */
-#define TREE "umlet_test_tmp"
+#define TREE "umlec_test_tmp"
 static void put_file(const char *path, const char *text)
 {
     FILE *f = fopen(path, "wb");

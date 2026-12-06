@@ -4,7 +4,7 @@
   --ui-runs N         run the whole UI suite N times (default 3; 0 skips it)
   --update-pictures   accept the current drawing: rewrite tests/pictures/*.png (look at them before committing!)
 
-Stops at the first failure and prints the end of its log. Everything is built into build/release/, so ./umlet and dist/ are not touched.
+Stops at the first failure and prints the end of its log. Everything is built into build/release/, so ./umlec and dist/ are not touched.
 Needs gcc, clang and python3, plus Xvfb (the tests then run invisibly) or else an X11 / Xwayland display that nobody touches
 while the UI tests run. Linux only so far.
 """
@@ -75,11 +75,11 @@ def generated_files(log):
         for f in ("raylib_amalgam.c", "raylib_amalgam.h", "raygui.h"):
             if not filecmp.cmp(os.path.join(tmp, "amalgam", f), os.path.join(ROOT, "amalgam", f), shallow=False):
                 raise Failed("amalgam/%s is out of date: run tools/amalgamate.py (see ./build.sh help)" % f)
-        must(["python3", "tools/make_single.py", os.path.join(tmp, "umlet.c")], log)        # reads the licence texts there
-        if not filecmp.cmp(os.path.join(tmp, "umlet.c"), os.path.join(ROOT, "dist", "umlet.c"), shallow=False):
-            raise Failed("dist/umlet.c is out of date: run ./build.sh single and commit it")
+        must(["python3", "tools/make_single.py", os.path.join(tmp, "umlec.c")], log)        # reads the licence texts there
+        if not filecmp.cmp(os.path.join(tmp, "umlec.c"), os.path.join(ROOT, "dist", "umlec.c"), shallow=False):
+            raise Failed("dist/umlec.c is out of date: run ./build.sh single and commit it")
     else:
-        skipped.append("freshness of amalgam/ and dist/umlet.c (no third_party/ sources)")
+        skipped.append("freshness of amalgam/ and dist/umlec.c (no third_party/ sources)")
 
 
 def build_with(cc):
@@ -87,14 +87,14 @@ def build_with(cc):
         o = os.path.join(OUT, cc)
         os.makedirs(o, exist_ok=True)
         must([cc, "-std=gnu99", "-O2", "-w", "-c", "amalgam/raylib_amalgam.c", "-o", o + "/raylib.o"], log)
-        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "umlet.c", o + "/raylib.o", "-o", o + "/umlet"] + LIBS, log, no_warnings=True)
+        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "umlec.c", o + "/raylib.o", "-o", o + "/umlec"] + LIBS, log, no_warnings=True)
         must([cc, "-std=gnu99", "-O1", "-g", "-Wall", "-Wextra", "tests/tests.c", o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log, no_warnings=True)
     return fn
 
 
 def single_file(log):
-    must(["gcc", "dist/umlet.c", "-o", OUT + "/single_gcc"] + LIBS, log, no_warnings=True)       # as a user would: default flags
-    out = must(["clang", "-std=gnu99", "-O2", "dist/umlet.c", "-o", OUT + "/single_clang"] + LIBS, log)
+    must(["gcc", "dist/umlec.c", "-o", OUT + "/single_gcc"] + LIBS, log, no_warnings=True)       # as a user would: default flags
+    out = must(["clang", "-std=gnu99", "-O2", "dist/umlec.c", "-o", OUT + "/single_clang"] + LIBS, log)
     n = out.count("warning:")
     return "(clang: %d warnings in bundled code)" % n if n else ""
 
@@ -111,7 +111,7 @@ def unit(binary):
 
 def unit_single(log):
     exe = OUT + "/run_tests_single"
-    must(["gcc", "-std=gnu99", "-O1", "-w", "-D_GNU_SOURCE", "-DUMLET_SINGLE", "tests/tests.c", "-o", exe] + LIBS, log)
+    must(["gcc", "-std=gnu99", "-O1", "-w", "-D_GNU_SOURCE", "-DUMLEC_SINGLE", "tests/tests.c", "-o", exe] + LIBS, log)
     return unit(exe)(log)
 
 
@@ -137,7 +137,7 @@ def pictures(update):
                 os.remove(new)
             virtual_display.start()                   # no window on the desktop; drawn in software = the same everywhere
             try:
-                must([OUT + "/gcc/umlet", "tests/pictures/%s.uxf" % name, "--export", new, "--export-scale", scale], log,
+                must([OUT + "/gcc/umlec", "tests/pictures/%s.uxf" % name, "--export", new, "--export-scale", scale], log,
                      env={"LIBGL_ALWAYS_SOFTWARE": "1"})
             finally:
                 virtual_display.stop()
@@ -160,7 +160,7 @@ def pictures(update):
 
 def ui(i, n):
     def fn(log):
-        rc, out = run(["python3", "tools/test_files_ui.py"], log, env={"UMLET_BIN": OUT + "/gcc/umlet", "SCRATCH": OUT + "/ui"})
+        rc, out = run(["python3", "tools/test_files_ui.py"], log, env={"UMLEC_BIN": OUT + "/gcc/umlec", "SCRATCH": OUT + "/ui"})
         summary = [l for l in out.splitlines() if l.startswith("passed ")]
         if rc != 0:
             raise Failed("\n".join(l for l in out.splitlines() if " FAIL " in l) or "UI suite failed")
@@ -183,11 +183,11 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(os.path.join(OUT, "log"))
     start = time.time()
-    print("cUmlet release check")
-    step("generated files are up to date (amalgam/, dist/umlet.c)", generated_files)
+    print("umlec release check")
+    step("generated files are up to date (amalgam/, dist/umlec.c)", generated_files)
     step("gcc: app and tests build without warnings", build_with("gcc"))
     step("clang: app and tests build without warnings", build_with("clang"))
-    step("single file dist/umlet.c builds (gcc silent, clang)", single_file)
+    step("single file dist/umlec.c builds (gcc silent, clang)", single_file)
     step("unit tests (gcc build)", unit(OUT + "/gcc/run_tests"))
     step("unit tests (clang build)", unit(OUT + "/clang/run_tests"))
     step("unit tests against the single file", unit_single)

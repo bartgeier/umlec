@@ -1,9 +1,9 @@
-/* Test helper: starts ./umlet (or the binary named by $UMLET) with the given arguments, waits until its window has
+/* Test helper: starts ./umlec (or the binary named by $UMLEC) with the given arguments, waits until its window has
  * been idle for <delay> seconds, then sends the window a WM_DELETE_WINDOW message - exactly what a window manager
  * sends when you click the close button.  The message goes to THAT WINDOW ONLY (XSendEvent): no pointer, keyboard
  * focus or other window is touched.  Prints how long the program kept running.
  * Build: gcc tools/xsend_close.c -o xsend_close -lX11
- * Usage: xsend_close <delay-seconds> [umlet args...] */
+ * Usage: xsend_close <delay-seconds> [umlec args...] */
 #include <X11/Xlib.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +15,7 @@
 static Window find_win(Display *d, Window w)
 {
     Window root, parent, *kids = NULL; unsigned n = 0, i; char *name = NULL; Window r = 0;
-    if (XFetchName(d, w, &name) && name) { int ok = !strncmp(name, "cUmlet", 6); XFree(name); if (ok) return w; }
+    if (XFetchName(d, w, &name) && name) { int ok = !strncmp(name, "umlec", 5); XFree(name); if (ok) return w; }
     if (!XQueryTree(d, w, &root, &parent, &kids, &n)) return 0;
     for (i = 0; i < n && !r; i++) r = find_win(d, kids[i]);
     if (kids) XFree(kids);
@@ -26,10 +26,10 @@ static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t
 int main(int argc, char **argv)
 {
     char *args[64]; int i, tries; pid_t pid; Display *d; Window w = 0; double t0, delay;
-    const char *bin = getenv("UMLET") ? getenv("UMLET") : "./umlet";
-    if (argc < 2) { fprintf(stderr, "usage: %s <delay-seconds> [umlet args]\n", argv[0]); return 2; }
+    const char *bin = getenv("UMLEC") ? getenv("UMLEC") : "./umlec";
+    if (argc < 2) { fprintf(stderr, "usage: %s <delay-seconds> [umlec args]\n", argv[0]); return 2; }
     delay = atof(argv[1]);
-    args[0] = "umlet";
+    args[0] = "umlec";
     for (i = 2; i < argc && i < 60; i++) args[i - 1] = argv[i];
     args[i - 1] = NULL;
     t0 = now_s();

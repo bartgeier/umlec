@@ -134,7 +134,7 @@ APP_TEST(arrows, end_texts_are_parsed)
 }
 
 /* UMLet's formulas for the four directions */
-APP_TEST(arrows, end_texts_are_placed_like_umlet)
+APP_TEST(arrows, end_texts_are_placed_like_umlec)
 {
     int r; float tx, ty; const float H = TEXT_HMAX, S = TEXT_HSP;
     r = elem_add("Relation", 0, 0, 100, 10, "lt=->", 5); parse_pts(&E[r], "0;0;100;0"); parse_style(&E[r]);

@@ -1,4 +1,4 @@
-/* Test driver: launch umlet, then inject real pointer/keyboard events via XTest.
+/* Test driver: launch umlec, then inject real pointer/keyboard events via XTest.
  * Build: gcc tools/xtest_drive.c -o xtest_drive -lX11 -lXtst   (run from the project root)
  * usage: xtest_drive <mode> <outdir>
  *   drag      drag the first palette item onto the sheet
@@ -34,7 +34,7 @@
 static Window find_win(Display *d, Window w)
 {
     Window root, parent, *kids = NULL; unsigned n = 0, i; char *name = NULL; Window r = 0;
-    if (XFetchName(d, w, &name) && name) { int ok = !strncmp(name, "cUmlet", 6); XFree(name); if (ok) return w; }
+    if (XFetchName(d, w, &name) && name) { int ok = !strncmp(name, "umlec", 5); XFree(name); if (ok) return w; }
     if (!XQueryTree(d, w, &root, &parent, &kids, &n)) return 0;
     for (i = 0; i < n && !r; i++) r = find_win(d, kids[i]);
     if (kids) XFree(kids);
@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     snprintf(sav, sizeof sav, "%s/%s.uxf", out, mode);
     pid = fork();
     if (pid == 0) {
-        execl("./umlet", "umlet", "--frames", "520", "--shot-frame", "500", "--shot", shot, "--exit-save", sav, (char *)NULL);
+        execl("./umlec", "umlec", "--frames", "520", "--shot-frame", "500", "--shot", shot, "--exit-save", sav, (char *)NULL);
         _exit(127);
     }
     d = XOpenDisplay(NULL);

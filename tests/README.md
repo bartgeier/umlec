@@ -5,12 +5,12 @@
     ./build.sh test                          # build and run all
     ./build.sh test --filter=undo.*          # some of them
     ./build.sh test --list-tests             # their names
-    ./build.sh test single                   # the same tests against dist/umlet.c
+    ./build.sh test single                   # the same tests against dist/umlec.c
 
-No window is opened. The tests that need files make a temporary folder `umlet_test_tmp` in the working directory and remove it.
+No window is opened. The tests that need files make a temporary folder `umlec_test_tmp` in the working directory and remove it.
 
 - Framework: [utest.h](https://github.com/sheredom/utest.h) (public domain), copied unchanged from commit `fc4715d`.
-- `tests.c` is one translation unit with the application (its functions are `static`): it includes `../umlet.c` with `main` renamed,
+- `tests.c` is one translation unit with the application (its functions are `static`): it includes `../umlec.c` with `main` renamed,
   then the `test_*.inc` files. Those are not compiled on their own.
 - Write a test with `APP_TEST(set, name) { ... }`: it starts with one empty untitled tab, nothing selected, no dialog open
   (`reset_world()` in `tests.c`; add any new global state there). Use `EXPECT_TRUE`, `EXPECT_EQ`, `EXPECT_STREQ`, `ASSERT_*`.
@@ -37,18 +37,18 @@ windows on your desktop instead - then do not type or click while the tests run.
     ./build.sh release --ui-runs 1           # shorter; reports itself as INCOMPLETE (exit code 2)
     ./build.sh release --update-pictures     # accept an intended change of the drawing
 
-Steps (`tools/release_check.py`): amalgam/ and dist/umlet.c up to date; app and tests build with gcc and clang without warnings; the
+Steps (`tools/release_check.py`): amalgam/ and dist/umlec.c up to date; app and tests build with gcc and clang without warnings; the
 single file builds; unit tests (gcc, clang, single file; also in 10 random orders); unit tests with AddressSanitizer + UBSan (no leak check);
 exported pictures equal the references in `tests/pictures/`; the UI suite 3 times. Output and logs: `build/release/`.
 
-**Reference pictures:** `tests/pictures/*.uxf` (among them `diagrams_zoom2`, saved by UMLet at 20 % zoom) and the PNGs cUmlet made from them. They catch *changes* of our drawing - they do not say that
+**Reference pictures:** `tests/pictures/*.uxf` (among them `diagrams_zoom2`, saved by UMLet at 20 % zoom) and the PNGs umlec made from them. They catch *changes* of our drawing - they do not say that
 the drawing matches UMLet. They are drawn in software (`LIBGL_ALWAYS_SOFTWARE`), so the graphics card does not matter; another Mesa version may still
 differ slightly.
 After an intended drawing change, look at `build/release/*-diff.png` (changed pixels in red) before updating.
 
 ## Tracing
 
-    ./umlet --trace trace.log diagrams.uxf        # or --trace -   to print it
+    ./umlec --trace trace.log diagrams.uxf        # or --trace -   to print it
 
 One line per decision: `<seconds> <event> key=value ...`. Off unless asked for. It contains file paths and pieces of diagram text.
 

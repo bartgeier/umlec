@@ -9,7 +9,7 @@ int main(int argc, char **argv)
     int max_frames = (argc > 1) ? atoi(argv[1]) : 0, frames = 0, clicks = 0;
     Camera2D cam = { .offset = {400, 300}, .target = {0, 0}, .rotation = 0, .zoom = 1.0f };
 
-    InitWindow(800, 600, "cUmlet smoke test");
+    InitWindow(800, 600, "umlec smoke test");
     SetTargetFPS(60);
     while (!WindowShouldClose()) {
         cam.zoom += GetMouseWheelMove()*0.1f;

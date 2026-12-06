@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end tests of the file dialogs, prompts and the File menu.
-Drives ./umlet with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c). With Xvfb installed the program runs on a
+Drives ./umlec with synthetic events sent to ITS WINDOW ONLY (tools/xsend_script.c). With Xvfb installed the program runs on a
 private, invisible display (tools/virtual_display.py): nothing appears on the desktop and typing cannot disturb the tests.
 Without Xvfb, or with UI_DISPLAY=real, the windows open on the real display and take the keyboard focus. Run from the project root:
     python3 tools/test_files_ui.py [-j N] [scenario ...]        N scenarios side by side, one virtual display each (also UI_JOBS)
@@ -9,8 +9,8 @@ import concurrent.futures, contextlib, io, multiprocessing
 import os, re, shutil, subprocess, sys, tempfile, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UMLET = os.environ.get("UMLET_BIN") or os.path.join(ROOT, "umlet")     # the release check tests its own build
-SCR = os.environ.get("SCRATCH") or tempfile.mkdtemp(prefix="umlet_ui_")
+UMLEC = os.environ.get("UMLEC_BIN") or os.path.join(ROOT, "umlec")     # the release check tests its own build
+SCR = os.environ.get("SCRATCH") or tempfile.mkdtemp(prefix="umlec_ui_")
 HELPER = os.path.join(SCR, "xsend_script")
 DEFAULT_JOBS = max(1, min(4, (os.cpu_count() or 2)//2))      # scenarios side by side: 12 on 8 cores lost events, 4 leaves room
 
@@ -56,7 +56,7 @@ def run(name, files, app_args, script, check, timeout=60):
     lines = ["cwd " + tmp, "app --trace " + os.path.join(tmp, "trace.log") + " " + app_args.replace("OUT", out).replace("TMP", tmp), "wait 900"] + script
     open(sc, "w").write("\n".join(lines) + "\n")
     t = time.time()
-    env = dict(os.environ, UMLET=UMLET)
+    env = dict(os.environ, UMLEC=UMLEC)
     r = subprocess.run([HELPER, sc], capture_output=True, text=True, timeout=timeout, env=env, cwd=ROOT)
     took = time.time() - t
     global ENDED
