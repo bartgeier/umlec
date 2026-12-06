@@ -818,3 +818,11 @@ Renamed from cUmlet: the program is `./umlec`, the sources are `umlec.c` and `di
 Unchanged on purpose: `program="umlet"` in `.uxf` files (UMLet's file format), every mention of the original UMLet, and the
 embedded font family names "cUmlet Sans / Serif / Mono" (the font tools are not installed here; renaming them would need
 `tools/make_font.py` to be run again). Old binaries `./umlet`, `dist/umlet_single` are no longer built.
+
+## 44. Thick borders like UMLet (2026-12-06)
+
+Measured on `examples/linewidth_from_original_umlet.png` (UMLet's export of `examples/linewidth_from_umlec.uxf`, lw = 1, 2, 3):
+the border of a class, note, state and use case is 1, 1.5 and 2 units wide, i.e. (lw+1)/2 times a normal line; an arrow is lw times
+(1, 2, 3). umlec drew states 1, 2, 3 (too bold), and ignored lw on use cases. `edge_width()` / `border_px()` now give (lw+1)/2 for all four,
+the same on screen (times `--line-width`) and in an export (times the scale); it no longer grows with the zoom. After the change umlec's 2x
+export matches UMLet's widths to 0.01 units for every graphic.

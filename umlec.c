@@ -1030,7 +1030,7 @@ static void stroke(Vector2 a, Vector2 b, float w, Color c)           /* every st
 static void hline(Vector2 a, Vector2 b, Color c) { stroke(a, b, fmaxf(line_mul, 1.0f), c); }
 /* pieces for a smooth full turn of radius r: no chord strays more than about 0.15 px from the curve */
 static int curve_steps(float r) { return (int)fminf((float)AA_MAXPTS, fmaxf(12.0f, ceilf(PI_F*sqrtf(fmaxf(r, 0.0f)/0.3f)))); }
-static void ellipse_outline(float cx, float cy, float rx, float ry, Color c)
+static void ellipse_outline(float cx, float cy, float rx, float ry, float w, Color c)
 {
     Vector2 p[AA_MAXPTS];
     int i, n = curve_steps(fmaxf(rx, ry));
@@ -1038,9 +1038,9 @@ static void ellipse_outline(float cx, float cy, float rx, float ry, Color c)
         float a = 2.0f*PI_F*(float)i/(float)n;
         p[i] = (Vector2){ cx + rx*cosf(a), cy + ry*sinf(a) };
     }
-    aa_strip(p, n, true, fmaxf(line_mul, 1.0f), c);
+    aa_strip(p, n, true, w, c);
 }
-static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, c); }
+static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, fmaxf(line_mul, 1.0f), c); }
 
 static void corner(Vector2 p, float w, Color c)   /* two wide lines meeting at p leave a notch: fill it (screen only, see `pen`) */
 {
@@ -1193,12 +1193,11 @@ static float round_amount(Rectangle r)       /* raylib's "roundness" for a state
     return half <= 0 ? 0 : fminf(1.0f, rad/half);
 }
 
-/* UMLet draws a thicker border (lw=N) INSIDE the element, and thinner than N: measured against its own export,
- * lw=3 is 2 px and lw=2 is about 1 px (left/top) to 2 px (right/bottom). */
-static float border_px(float lw, float z)
-{
-    return fmaxf(1.0f, roundf(lw*2.0f/3.0f*z))*pen;
-}
+/* The border of a class, note, state or use case with lw=N is only (N+1)/2 times a normal line: measured against UMLet's own
+ * export (examples/linewidth_from_original_umlet.png), lw=1, 2, 3 give 1, 1.5, 2 units. Arrows are N times (seg()). It does not
+ * grow with the zoom, like a normal line. */
+static float edge_width(float lw) { return fmaxf(1.0f, (lw + 1.0f)/2)*fmaxf(line_mul, 1.0f); }
+static float border_px(float lw) { return fmaxf(1.0f, roundf(edge_width(lw))); }
 
 /* An outline of width t just OUTSIDE `r`: hard straight sides, smooth corner arcs. */
 static void round_outline(Rectangle r, float rad, float t, Color c)
@@ -1242,12 +1241,12 @@ static void draw_special(const Elem *e, Rectangle r)
     switch (e->stype) {
     case ST_INITIAL:
         DrawCircleV((Vector2){ cx, cy }, rad - 0.5f, e->fg);
-        ellipse_outline(cx - 0.5f, cy - 0.5f, rad - 0.5f, rad - 0.5f, e->fg);          /* smooth rim */
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad - 0.5f, rad - 0.5f, fmaxf(line_mul, 1.0f), e->fg);          /* smooth rim */
         break;
     case ST_FINAL:
         circle_outline(cx, cy, rad, e->fg);
         DrawCircleV((Vector2){ cx, cy }, rad*0.6f - 0.5f, e->fg);
-        ellipse_outline(cx - 0.5f, cy - 0.5f, rad*0.6f - 0.5f, rad*0.6f - 0.5f, e->fg);
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad*0.6f - 0.5f, rad*0.6f - 0.5f, fmaxf(line_mul, 1.0f), e->fg);
         break;
     case ST_DECISION:
         if (e->hasbg) { tri(top, right, bot, e->bg); tri(top, bot, left, e->bg); }
@@ -1483,7 +1482,7 @@ static void draw_elem(Elem *e)
             else DrawRectangleRec(r, e->bg);
         }
         if (e->kind == K_NOTE && !e->dashed && e->lw > 1.0f) {                /* thick border: drawn inside, like UMLet */
-            float c = fminf(10.0f*z, fminf(r.width, r.height)/2), t = border_px(e->lw, z);
+            float c = fminf(10.0f*z, fminf(r.width, r.height)/2), t = border_px(e->lw);
             Vector2 tr = { r.x + r.width - c, r.y }, rt = { r.x + r.width, r.y + c }, fo = { r.x + r.width - c, r.y + c };
             DrawRectangle((int)r.x, (int)r.y, (int)(r.width - c), (int)t, e->fg);                                     /* top (up to the fold) */
             DrawRectangle((int)(r.x + r.width - t), (int)(r.y + c), (int)t, (int)(r.height - c), e->fg);              /* right (below the fold) */
@@ -1500,7 +1499,7 @@ static void draw_elem(Elem *e)
             seg(tr, fo, false, e->lw, e->fg); seg(fo, rt, false, e->lw, e->fg);
             if (!e->dashed) { corner(tl, e->lw*line_mul, e->fg); corner(br, e->lw*line_mul, e->fg); corner(bl, e->lw*line_mul, e->fg); }
         } else if (e->shape == SH_RECT && !e->dashed && e->lw > 1.0f) {
-            DrawRectangleLinesEx(r, border_px(e->lw, z), e->fg);              /* inside the rectangle */
+            DrawRectangleLinesEx(r, border_px(e->lw), e->fg);              /* inside the rectangle */
         } else if (e->shape == SH_RECT) {
             if (!e->dashed && e->lw <= 1.0f && line_mul <= 1.01f) DrawRectangleLines((int)r.x, (int)r.y, (int)r.width, (int)r.height, e->fg);
             else {
@@ -1510,9 +1509,9 @@ static void draw_elem(Elem *e)
                 if (!e->dashed) { corner(a, e->lw*line_mul, e->fg); corner(b, e->lw*line_mul, e->fg); corner(c, e->lw*line_mul, e->fg); corner(d, e->lw*line_mul, e->fg); }
             }
         } else if (e->shape == SH_ELLIPSE) {
-            ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, e->fg);
+            ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, edge_width(e->lw), e->fg);
         } else if (e->shape == SH_ROUND) {
-        {   float t = e->lw*line_mul, in = floorf((t + 1.0f)/2);                  /* on the edge, where the lines of a class lie */
+        {   float t = edge_width(e->lw), in = floorf((t + 1.0f)/2);                  /* on the edge, where the lines of a class lie */
             round_outline((Rectangle){ r.x + in, r.y + in, r.width - 2*in, r.height - 2*in },
                           fmaxf(0.0f, round_amount(r)*fminf(r.width, r.height)/2 - in), t, e->fg);
         }

@@ -28,10 +28,10 @@ APP_TEST(view, screen_line_width_scales_thick_borders_too)
 {
     EXPECT_TRUE(screen_line == 2.0f && line_mul == 2.0f);          /* the default */
     screen_line = 1.0f; use_screen_lines();
-    EXPECT_TRUE(line_mul == 1.0f && border_px(3, 1) == 2.0f);
+    EXPECT_TRUE(line_mul == 1.0f && border_px(3) == 2.0f);
     screen_line = 2.0f; use_screen_lines();
-    EXPECT_TRUE(line_mul == 2.0f && border_px(3, 1) == 4.0f);
-    EXPECT_TRUE(border_px(2, 1) >= line_mul);             /* lw=2 is never thinner than a normal line */
+    EXPECT_TRUE(line_mul == 2.0f && border_px(3) == 4.0f);
+    EXPECT_TRUE(border_px(2) >= line_mul);             /* lw=2 is never thinner than a normal line */
 }
 
 /* smooth curves: enough pieces to look round, and not many more (they set the drawing speed of ellipses) */
