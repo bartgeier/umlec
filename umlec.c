@@ -3942,6 +3942,8 @@ static int undobench(const char *path)
 /* Blocks until a window/input event arrives or the timeout passes (amalgam patch in the RGFW backend). */
 extern void amalgam_WaitForEvents(double seconds);
 extern bool amalgam_HasUnreadInput(void);
+extern unsigned amalgam_HeldModifiers(void);
+extern void amalgam_TakeKeyboard(void);
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -4196,6 +4198,15 @@ int main(int argc, char **argv)
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
         shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        {   Vector2 wh = GetMouseWheelMoveV();       /* the mouse is used here: the keyboard may still be at another window */
+            if (wh.x != 0 || wh.y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) ||
+                IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
+                unsigned held = amalgam_HeldModifiers();
+                if (held & 1u) ctrl = true;
+                if (held & 2u) shift = true;
+                amalgam_TakeKeyboard();
+            }
+        }
         extend = shift || ctrl;                      /* Shift or Ctrl (Cmd): add to / toggle in the selection */
         act = woke_early || m.x != prev_m.x || m.y != prev_m.y || GetMouseWheelMove() != 0 ||
               IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) ||

@@ -102,7 +102,25 @@ def probe(name, kind, event):
     """Send PROBES inputs 235..305 ms after the last pointer movement (the program dozes off after 250 ms): all must be noticed."""
     return run(name, {}, "--exit-save OUT", ["probe %s 235 305 %d" % (kind, PROBES), "wait 600"],
         lambda tmp, out, t: (happened(tmp, event) == PROBES, "%d of %d noticed" % (happened(tmp, event), PROBES)), timeout=120)
+def stuck_keyboard(name):
+    """The keyboard focus is on another window (XWayland can do that): Ctrl+wheel must zoom and bring the keyboard back."""
+    import re, tempfile
+    helper = os.path.join(SCR, "xfocus_test_" + str(os.getpid()))
+    subprocess.run(["gcc", "-O2", os.path.join(ROOT, "tools", "xfocus_test.c"), "-o", helper, "-lX11", "-lXtst"], check=True)
+    tmp = tempfile.mkdtemp(dir=SCR)
+    uxf, trace = os.path.join(tmp, "a.uxf"), os.path.join(tmp, "trace.log")
+    open(uxf, "w").write(doc("One"))
+    r = subprocess.run([helper, UMLEC, uxf, trace], capture_output=True, text=True, timeout=60)
+    os.remove(helper)
+    if r.returncode == 2 and "virtual display" in r.stderr:
+        print("%-26s ok    (skipped: needs a virtual display)" % name); return True
+    t = open(trace).read() if os.path.exists(trace) else ""
+    zooms = [float(z) for z in re.findall(r"view .*zoom=([0-9.]+)", t)]
+    ok = "focus_back=1" in r.stdout and any(z > 1.05 for z in zooms) and re.search(r"input\.key +code=65 .*ctrl=1", t) is not None
+    print("%-26s %s" % (name, "ok" if ok else "FAIL  -> %s zooms=%s %s" % (r.stdout.strip(), zooms, r.stderr.strip())))
+    return ok
 scenarios = {
+ "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
      lambda tmp, out, t: (len(texts(os.path.join(tmp, "mytest.uxf")) or []) == SAMPLE4 and len(texts(out) or []) == SAMPLE4, "mytest.uxf missing or wrong: %s" % texts(os.path.join(tmp, "mytest.uxf")))),
  "open_double_click": lambda: run("open_double_click", {"one.uxf": doc("One"), "two.uxf": doc("Two", "Two2")}, FR, ["key o ctrl", "wait 600", "dbl row 2", "wait 900"],

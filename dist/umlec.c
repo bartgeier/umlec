@@ -24422,6 +24422,8 @@ static int undobench(const char *path)
 /* Blocks until a window/input event arrives or the timeout passes (amalgam patch in the RGFW backend). */
 extern void amalgam_WaitForEvents(double seconds);
 extern bool amalgam_HasUnreadInput(void);
+extern unsigned amalgam_HeldModifiers(void);
+extern void amalgam_TakeKeyboard(void);
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -24676,6 +24678,15 @@ int main(int argc, char **argv)
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
         shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        {   Vector2 wh = GetMouseWheelMoveV();       /* the mouse is used here: the keyboard may still be at another window */
+            if (wh.x != 0 || wh.y != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) ||
+                IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) {
+                unsigned held = amalgam_HeldModifiers();
+                if (held & 1u) ctrl = true;
+                if (held & 2u) shift = true;
+                amalgam_TakeKeyboard();
+            }
+        }
         extend = shift || ctrl;                      /* Shift or Ctrl (Cmd): add to / toggle in the selection */
         act = woke_early || m.x != prev_m.x || m.y != prev_m.y || GetMouseWheelMove() != 0 ||
               IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) ||
@@ -71741,6 +71752,34 @@ bool amalgam_HasUnreadInput(void)
     if ((CORE.Input.Mouse.currentPosition.x != CORE.Input.Mouse.previousPosition.x) ||
         (CORE.Input.Mouse.currentPosition.y != CORE.Input.Mouse.previousPosition.y)) return true;
     return CORE.Window.resizedLastFrame;
+}
+
+// [amalgam patch] Under XWayland the keyboard focus can stay on ANOTHER X11 window while ours is under the pointer and shown as
+// active (seen on Hyprland after moving a window to a workspace with a Java program). Wheel and clicks then arrive, keys do not.
+// amalgam_HeldModifiers() asks the server which modifiers are down (1 = Ctrl, 2 = Shift); amalgam_TakeKeyboard() brings the focus here.
+// X11 only; elsewhere they do nothing.
+unsigned amalgam_HeldModifiers(void);
+unsigned amalgam_HeldModifiers(void)
+{
+#if defined(RGFW_X11) && !defined(RGFW_WAYLAND)
+    Window root, child;
+    int rx, ry, wx, wy;
+    unsigned int mask = 0;
+    if (!XQueryPointer(_RGFW->display, platform.window->src.window, &root, &child, &rx, &ry, &wx, &wy, &mask)) return 0;
+    return ((mask & ControlMask) ? 1u : 0u) | ((mask & ShiftMask) ? 2u : 0u);
+#else
+    return 0;
+#endif
+}
+void amalgam_TakeKeyboard(void);
+void amalgam_TakeKeyboard(void)
+{
+#if defined(RGFW_X11) && !defined(RGFW_WAYLAND)
+    Window focus = None;
+    int revert;
+    XGetInputFocus(_RGFW->display, &focus, &revert);
+    if (focus != platform.window->src.window) XSetInputFocus(_RGFW->display, platform.window->src.window, RevertToPointerRoot, CurrentTime);
+#endif
 }
 
 // Register all input events

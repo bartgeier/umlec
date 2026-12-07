@@ -846,3 +846,11 @@ before it looked nicer. Decided: do NOT copy that. All lines of an element (bord
 states) have the same width, (lw+1)/2 of a normal line; filled discs keep their size. Arrows and their heads stay lw times. The cutting
 (`aa_clip`) is gone. This is an intended difference from UMLet.
 The trace now also records window focus and Ctrl / Right Alt at each wheel step (open: Ctrl+wheel after moving the window on Hyprland).
+
+## 47. The keyboard stuck on another window (2026-12-07)
+
+The user (Hyprland, XWayland): after moving umlec to a workspace with the original UMLet, Ctrl+wheel did not zoom and Ctrl+A went to
+UMLet: the X input focus stayed on UMLet although umlec was under the pointer. On a wheel step or button press umlec now asks the
+server which modifiers are held and takes the input focus (`amalgam_HeldModifiers`, `amalgam_TakeKeyboard`, X11 only). Keys pressed
+before the first mouse action still go to the other window. `tools/xfocus_test.c` reproduces it on a virtual display (XTest, refuses to
+run elsewhere); the scenario `keyboard_at_other_window` fails without the fix. Not yet confirmed on the user's desktop.
