@@ -979,6 +979,13 @@ static void aa_tri(Vector2 a, float aa, Vector2 b, float ab, Vector2 d, float ad
     if ((b.x - a.x)*(d.y - a.y) - (b.y - a.y)*(d.x - a.x) > 0) { Vector2 t = b; float ta = ab; b = d; ab = ad; d = t; ad = ta; }    /* culling */
     aa_vertex(a, c, aa); aa_vertex(b, c, ab); aa_vertex(d, c, ad);
 }
+/* UMLet strokes EVERY line of an element lw units wide and cuts off what reaches outside the element: a straight border
+ * on the edge shows (lw+1)/2, everything inside (dividers, curves, figures) shows lw. `elem_lw` is the lw of the element
+ * being drawn, `aa_clip` the rectangle its smooth lines are cut at. */
+static float elem_lw = 1.0f;
+static Rectangle aa_clip;                               /* width 0: no cutting */
+static float ink(void) { return fmaxf(elem_lw*line_mul, 1.0f); }
+static float edge_in(void) { return elem_lw > 1.0f ? line_mul/2 : 0.0f; }   /* how far inside the edge a thick outline runs */
 /* A line of width w through p[0..n-1] (closed: back to p[0]), mitred at the joints so that nothing is painted twice. */
 static void aa_strip(const Vector2 *p, int n, bool closed, float w, Color c)
 {
@@ -1004,6 +1011,10 @@ static void aa_strip(const Vector2 *p, int n, bool closed, float w, Color c)
         for (k = 0; k < 4; k++) {
             float off = (k == 0 ? edge : k == 1 ? core : k == 2 ? -core : -edge)*k1;
             v[i][k] = (Vector2){ p[i].x + m.x*off + shift, p[i].y + m.y*off + shift };
+            if (aa_clip.width > 0) {
+                v[i][k].x = clampf(v[i][k].x, aa_clip.x, aa_clip.x + aa_clip.width);
+                v[i][k].y = clampf(v[i][k].y, aa_clip.y, aa_clip.y + aa_clip.height);
+            }
         }
     }
     rlBegin(AA_TRIANGLES);
@@ -1027,7 +1038,7 @@ static void stroke(Vector2 a, Vector2 b, float w, Color c)           /* every st
         aa_strip(p, 2, false, fmaxf(w, 1.0f), c);
     }
 }
-static void hline(Vector2 a, Vector2 b, Color c) { stroke(a, b, fmaxf(line_mul, 1.0f), c); }
+static void hline(Vector2 a, Vector2 b, Color c) { stroke(a, b, ink(), c); }   /* a line inside an element */
 /* pieces for a smooth full turn of radius r: no chord strays more than about 0.15 px from the curve */
 static int curve_steps(float r) { return (int)fminf((float)AA_MAXPTS, fmaxf(12.0f, ceilf(PI_F*sqrtf(fmaxf(r, 0.0f)/0.3f)))); }
 static void ellipse_outline(float cx, float cy, float rx, float ry, float w, Color c)
@@ -1040,7 +1051,7 @@ static void ellipse_outline(float cx, float cy, float rx, float ry, float w, Col
     }
     aa_strip(p, n, true, w, c);
 }
-static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, fmaxf(line_mul, 1.0f), c); }
+static void circle_outline(float cx, float cy, float r, Color c) { ellipse_outline(cx, cy, r, r, ink(), c); }
 
 static void corner(Vector2 p, float w, Color c)   /* two wide lines meeting at p leave a notch: fill it (screen only, see `pen`) */
 {
@@ -1118,7 +1129,7 @@ static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float 
     if (align == 1) tx = x0 + (w - mw)/2;
     else if (align == 2) tx = x0 + w - mw - TEXT_INSET*cam.zoom;
     doc_text_draw(buf, (Vector2){ tx, y }, size, e->fg, style);
-    if (l->underline) hline((Vector2){ tx, y + doc_underline(size) }, (Vector2){ tx + mw, y + doc_underline(size) }, e->fg);
+    if (l->underline) stroke((Vector2){ tx, y + doc_underline(size) }, (Vector2){ tx + mw, y + doc_underline(size) }, fmaxf(line_mul, 1.0f), e->fg);
 }
 
 static const Color SELC = { 0, 120, 255, 255 };
@@ -1194,16 +1205,17 @@ static float round_amount(Rectangle r)       /* raylib's "roundness" for a state
     return half <= 0 ? 0 : fminf(1.0f, rad/half);
 }
 
-/* The border of a class, note, state or use case with lw=N is only (N+1)/2 times a normal line: measured against UMLet's own
- * export (examples/linewidth_from_original_umlet.png), lw=1, 2, 3 give 1, 1.5, 2 units. Arrows are N times (seg()). It does not
- * grow with the zoom, like a normal line. */
+/* A straight border on the element's edge shows (lw+1)/2 of a normal line (see ink()): measured against UMLet's own export
+ * (examples/linewidth_from_original_umlet.png), lw=1, 2, 3 give 1, 1.5, 2 units. It does not grow with the zoom. */
 static float edge_width(float lw) { return fmaxf(1.0f, (lw + 1.0f)/2)*fmaxf(line_mul, 1.0f); }
 static float border_px(float lw) { return fmaxf(1.0f, roundf(edge_width(lw))); }
 
 /* An outline of width t just OUTSIDE `r`: hard straight sides, smooth corner arcs. */
 static void round_outline(Rectangle r, float rad, float t, Color c)
 {
-    float x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height, mid = rad + t/2, shift = ((int)(t + 0.5f) & 1) ? 0.5f : 0.0f;
+    float x0 = r.x, y0 = r.y, x1 = r.x + r.width, y1 = r.y + r.height;
+    float arc = elem_lw > 1.0f ? ink() : fmaxf(t, 1.0f), mid = elem_lw > 1.0f ? rad + t - edge_in() : rad + t/2;   /* see ink() */
+    float shift = ((int)(arc + 0.5f) & 1) ? 0.5f : 0.0f;
     int k, i, n = (int)fminf(48.0f, (float)(curve_steps(mid) + 3)/4);       /* a quarter turn */
     DrawRectangleRec((Rectangle){ x0 + rad, y0 - t, r.width - 2*rad, t }, c);
     DrawRectangleRec((Rectangle){ x0 + rad, y1,     r.width - 2*rad, t }, c);
@@ -1216,7 +1228,7 @@ static void round_outline(Rectangle r, float rad, float t, Color c)
             float a = from + 0.5f*PI_F*(float)i/(float)n;
             p[i] = (Vector2){ cx + mid*cosf(a) - shift, cy + mid*sinf(a) - shift };      /* aa_strip adds the shift again */
         }
-        aa_strip(p, n + 1, false, fmaxf(t, 1.0f), c);
+        aa_strip(p, n + 1, false, arc, c);
     }
 }
 
@@ -1242,37 +1254,40 @@ static void draw_special(const Elem *e, Rectangle r)
     switch (e->stype) {
     case ST_INITIAL:
         DrawCircleV((Vector2){ cx, cy }, rad - 0.5f, e->fg);
-        ellipse_outline(cx - 0.5f, cy - 0.5f, rad - 0.5f, rad - 0.5f, fmaxf(line_mul, 1.0f), e->fg);          /* smooth rim */
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad - 0.5f, rad - 0.5f, ink(), e->fg);          /* smooth rim */
         break;
     case ST_FINAL:
-        circle_outline(cx, cy, rad, e->fg);
+        circle_outline(cx, cy, rad - edge_in(), e->fg);
         DrawCircleV((Vector2){ cx, cy }, rad*0.6f - 0.5f, e->fg);
-        ellipse_outline(cx - 0.5f, cy - 0.5f, rad*0.6f - 0.5f, rad*0.6f - 0.5f, fmaxf(line_mul, 1.0f), e->fg);
+        ellipse_outline(cx - 0.5f, cy - 0.5f, rad*0.6f - 0.5f, rad*0.6f - 0.5f, ink(), e->fg);
         break;
     case ST_DECISION:
+        aa_clip.width = 0;                  /* cutting moves only end points: it would thin a whole straight diagonal */
         if (e->hasbg) { tri(top, right, bot, e->bg); tri(top, bot, left, e->bg); }
-        {   Vector2 p[4]; p[0] = top; p[1] = right; p[2] = bot; p[3] = left;
-            aa_strip(p, 4, true, fmaxf(line_mul, 1.0f), e->fg); }
+        {   Vector2 p[4]; float in = edge_in(); p[0] = top; p[1] = right; p[2] = bot; p[3] = left;
+            p[0].y += in; p[1].x -= in; p[2].y -= in; p[3].x += in;
+            aa_strip(p, 4, true, ink(), e->fg); }
         break;
     case ST_TERMINATION:
+        aa_clip.width = 0;                  /* (as for the decision) */
         hline((Vector2){ r.x, r.y }, (Vector2){ r.x + r.width, r.y + r.height }, e->fg);
         hline((Vector2){ r.x + r.width, r.y }, (Vector2){ r.x, r.y + r.height }, e->fg);
         break;
     case ST_FLOWFINAL: {
         float d = rad*0.7071f;
-        circle_outline(cx, cy, rad, e->fg);
+        circle_outline(cx, cy, rad - edge_in(), e->fg);
         hline((Vector2){ cx - d, cy - d }, (Vector2){ cx + d, cy + d }, e->fg);
         hline((Vector2){ cx + d, cy - d }, (Vector2){ cx - d, cy + d }, e->fg);
         break; }
     case ST_HISTORY: case ST_HISTORY_DEEP: {                          /* UMLet: a bold H (shallow) or H* (deep) in the circle */
         const char *t = e->stype == ST_HISTORY ? "H" : "H*";
         float size = doc_px()*cam.zoom;
-        circle_outline(cx, cy, rad, e->fg);
+        circle_outline(cx, cy, rad - edge_in(), e->fg);
         if (cam.zoom >= LOD_TEXT)                                     /* centred on the capital: baseline 0.36 below the middle */
             doc_text_draw(t, (Vector2){ cx - doc_text_w(t, size, FS_BOLD)/2, cy + 0.36f*size - doc_asc(size) }, size, e->fg, FS_BOLD);
         break; }
     default:
-        circle_outline(cx, cy, rad, e->fg);
+        circle_outline(cx, cy, rad - edge_in(), e->fg);
         break;
     }
 }
@@ -1440,6 +1455,8 @@ static float text_baseline_fix(int valign)
 static void draw_elem(Elem *e)
 {
     float z = cam.zoom;
+    elem_lw = e->lw;
+    aa_clip = (Rectangle){ 0, 0, 0, 0 };
     if (e->kind == K_REL) {
         int i;
         for (i = 0; i + 1 < e->npts; i++) {
@@ -1472,8 +1489,10 @@ static void draw_elem(Elem *e)
     {
         float rx = sxf(e->x), ry = syf(e->y), rw = e->w*z, rh = e->h*z;
         Rectangle r = { roundf(rx), roundf(ry), roundf(rw), roundf(rh) };
+        if (e->lw > 1.0f) aa_clip = r;
         if (e->shape == SH_SPECIAL || e->shape == SH_ACTOR) {
             if (e->shape == SH_SPECIAL) draw_special(e, r); else draw_actor(e, r);
+            aa_clip = (Rectangle){ 0, 0, 0, 0 };
             if (e->sel) draw_sel_box(r);
             return;
         }
@@ -1489,8 +1508,8 @@ static void draw_elem(Elem *e)
             DrawRectangle((int)(r.x + r.width - t), (int)(r.y + c), (int)t, (int)(r.height - c), e->fg);              /* right (below the fold) */
             DrawRectangle((int)r.x, (int)(r.y + r.height - t), (int)r.width, (int)t, e->fg);                          /* bottom */
             DrawRectangle((int)r.x, (int)r.y, (int)t, (int)r.height, e->fg);                                          /* left */
-            stroke(tr, fo, t, e->fg); stroke(fo, rt, t, e->fg);
-            stroke((Vector2){ tr.x, tr.y + t/2 }, (Vector2){ rt.x - t/2, rt.y }, t, e->fg);                              /* the slanted cut */                                               /* the folded corner */
+            stroke(tr, fo, ink(), e->fg); stroke(fo, rt, ink(), e->fg);
+            stroke((Vector2){ tr.x, tr.y + t/2 }, (Vector2){ rt.x - t/2, rt.y }, ink(), e->fg);                              /* the slanted cut */                                               /* the folded corner */
         } else if (e->kind == K_NOTE) {
             float c = fminf(10.0f*z, fminf(r.width, r.height)/2);
             Vector2 tl = { r.x, r.y }, tr = { r.x + r.width - c, r.y }, rt = { r.x + r.width, r.y + c };
@@ -1510,14 +1529,16 @@ static void draw_elem(Elem *e)
                 if (!e->dashed) { corner(a, e->lw*line_mul, e->fg); corner(b, e->lw*line_mul, e->fg); corner(c, e->lw*line_mul, e->fg); corner(d, e->lw*line_mul, e->fg); }
             }
         } else if (e->shape == SH_ELLIPSE) {
-            ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, edge_width(e->lw), e->fg);
+            ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2 - edge_in(), r.height/2 - edge_in(), ink(), e->fg);
         } else if (e->shape == SH_ROUND) {
-        {   float t = border_px(e->lw), in = floorf((t + 1.0f)/2);                   /* on the edge, where the lines of a class lie */
-            round_outline((Rectangle){ r.x + in, r.y + in, r.width - 2*in, r.height - 2*in },
-                          fmaxf(0.0f, round_amount(r)*fminf(r.width, r.height)/2 - in), t, e->fg);
+        {   float t = border_px(e->lw), rad = round_amount(r)*fminf(r.width, r.height)/2;
+            /* lw=1: on the edge, where the lines of a class lie; thicker: inside the element */
+            float in = e->lw > 1.0f ? t : floorf((t + 1.0f)/2);
+            round_outline((Rectangle){ r.x + in, r.y + in, r.width - 2*in, r.height - 2*in }, fmaxf(0.0f, rad - in), t, e->fg);
         }
         }
 
+        aa_clip = (Rectangle){ 0, 0, 0, 0 };
         if (z >= LOD_TEXT && r.width > 8) {
             /* Layout measured against UMLet's own export: the first line starts 5.5 units below the top; a "--" divider
              * is drawn 3 units below the line above it and leaves 5 units; a "--" with nothing above it draws NO line

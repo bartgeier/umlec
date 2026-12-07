@@ -829,3 +829,12 @@ export matches UMLet's widths to 0.01 units for every graphic.
 
 Follow-up (2026-12-07): arrow heads (open, triangle, diamond) are as thick as their line (`lw`). A state border uses whole pixels
 (`border_px()`): the 1.5 px of lw=2 in a 1x export left gaps between the straight sides and the corner arcs.
+
+## 45. lw= on every line of an element (2026-12-07)
+
+The user: lw had no effect on class dividers, decision, actor, flow final and more. UMLet strokes every line of an element lw units
+wide and cuts off what reaches outside the element; (lw+1)/2 (section 44) is only what is left of a border that lies on the edge. The use
+case of `linewidth_from_original_umlet.png` is lw units wide on its diagonals, so section 44 had made its curves too thin. Now `ink()`
+(lw times a normal line) is used for dividers, actor, the special states, note fold, use case and state corners; thick outlines are cut at
+the element (`aa_clip`). The cut moves vertices only, so it is off for the decision and the termination cross. Text underlines keep the
+normal width. NOT compared with UMLet: dividers, actor and special states (`examples/linewidth_shapes.uxf` is the file to export).

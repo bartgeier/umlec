@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1">
+  <zoom_level>10</zoom_level>
+  <element>
+    <id>UMLClass</id>
+    <coordinates><x>20</x><y>20</y><w>100</w><h>70</h></coordinates>
+    <panel_attributes>Class 1
+--
+field
+--
+method()</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLActor</id>
+    <coordinates><x>150</x><y>20</y><w>60</w><h>80</h></coordinates>
+    <panel_attributes>Actor</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>240</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=decision</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>300</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=initial</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>360</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=final</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>420</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=flow_final</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>480</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=termination</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>540</x><y>35</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=history_shallow</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLUseCase</id>
+    <coordinates><x>610</x><y>20</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>Case 1</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates><x>740</x><y>20</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>State 1
+--
+entry</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates><x>20</x><y>120</y><w>100</w><h>70</h></coordinates>
+    <panel_attributes>Class 2
+--
+field
+--
+method()
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLActor</id>
+    <coordinates><x>150</x><y>120</y><w>60</w><h>80</h></coordinates>
+    <panel_attributes>Actor
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>240</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=decision
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>300</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=initial
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>360</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=final
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>420</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=flow_final
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>480</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=termination
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>540</x><y>135</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=history_shallow
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLUseCase</id>
+    <coordinates><x>610</x><y>120</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>Case 2
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates><x>740</x><y>120</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>State 2
+--
+entry
+lw=2</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates><x>20</x><y>220</y><w>100</w><h>70</h></coordinates>
+    <panel_attributes>Class 3
+--
+field
+--
+method()
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLActor</id>
+    <coordinates><x>150</x><y>220</y><w>60</w><h>80</h></coordinates>
+    <panel_attributes>Actor
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>240</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=decision
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>300</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=initial
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>360</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=final
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>420</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=flow_final
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>480</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=termination
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates><x>540</x><y>235</y><w>40</w><h>40</h></coordinates>
+    <panel_attributes>type=history_shallow
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLUseCase</id>
+    <coordinates><x>610</x><y>220</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>Case 3
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates><x>740</x><y>220</y><w>100</w><h>60</h></coordinates>
+    <panel_attributes>State 3
+--
+entry
+lw=3</panel_attributes>
+    <additional_attributes></additional_attributes>
+  </element>
+</diagram>
