@@ -854,3 +854,9 @@ UMLet: the X input focus stayed on UMLet although umlec was under the pointer. O
 server which modifiers are held and takes the input focus (`amalgam_HeldModifiers`, `amalgam_TakeKeyboard`, X11 only). Keys pressed
 before the first mouse action still go to the other window. `tools/xfocus_test.c` reproduces it on a virtual display (XTest, refuses to
 run elsewhere); the scenario `keyboard_at_other_window` fails without the fix. Not yet confirmed on the user's desktop.
+
+Follow-up the same day: Ctrl+A as the first action still went to UMLet. A read-only watch on the user's desktop showed the state at that
+moment: Hyprland and `_NET_ACTIVE_WINDOW` name umlec, the X input focus is at UMLet. umlec now looks for exactly this contradiction
+(`amalgam_KeyboardStranded`, at most every 50 ms and about once a second when idle) and takes the focus when it has lasted 0.2 s.
+It leaves the focus alone when another window is named active or when an override-redirect window (menu, launcher) holds it. The
+scenario `keyboard_at_other_window` covers all three cases.

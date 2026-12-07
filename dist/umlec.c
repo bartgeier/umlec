@@ -24424,6 +24424,8 @@ extern void amalgam_WaitForEvents(double seconds);
 extern bool amalgam_HasUnreadInput(void);
 extern unsigned amalgam_HeldModifiers(void);
 extern void amalgam_TakeKeyboard(void);
+extern bool amalgam_KeyboardStranded(void);
+#define STRANDED_WAIT 0.2                  /* seconds the contradiction must last: a normal change of windows passes through it */
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -24496,6 +24498,7 @@ int main(int argc, char **argv)
     Vector2 prev_m = { -1, -1 };
     int shown_fps = 0, keys_prev = 0;
     bool woke_early = false;
+    double stranded_since = 0, stranded_looked = 0;
     long frames_drawn = 0, idle_waits = 0, idle_early = 0;
 
     for (a = 1; a < argc; a++) {
@@ -24618,6 +24621,7 @@ int main(int argc, char **argv)
             }
             if (status[0] && status_until > now && status_until - now < to) to = status_until - now;   /* message expires */
             if (run_seconds > 0 && run_seconds - now < to) to = run_seconds - now;
+            if (stranded_since > 0 && to > 0.05) to = 0.05;                              /* look again soon */
             if (to < 0.001) to = 0.001;
             amalgam_WaitForEvents(to + 0.002);
             PollInputEvents();                           /* ingest whatever woke us, before the frame logic reads input */
@@ -24625,6 +24629,14 @@ int main(int argc, char **argv)
             woke_early = (GetTime() - now) < to - 0.003;
             idle_waits++; if (woke_early) idle_early++;
             ui_now = GetTime();
+        }
+        {   double now = GetTime();                       /* the keyboard stayed elsewhere although we are the active window? */
+            if (now - stranded_looked >= 0.05) {
+                stranded_looked = now;
+                if (!amalgam_KeyboardStranded()) stranded_since = 0;
+                else if (stranded_since <= 0) stranded_since = now;
+                else if (now - stranded_since >= STRANDED_WAIT) { TRACE("window.keyboard", "taken back"); amalgam_TakeKeyboard(); stranded_since = 0; }
+            }
         }
         if (close_req) request_action(AFTER_QUIT, NULL); /* asks about unsaved changes first */
         if (quit_now || stop_requested) break;
@@ -71779,6 +71791,48 @@ void amalgam_TakeKeyboard(void)
     int revert;
     XGetInputFocus(_RGFW->display, &focus, &revert);
     if (focus != platform.window->src.window) XSetInputFocus(_RGFW->display, platform.window->src.window, RevertToPointerRoot, CurrentTime);
+#endif
+}
+
+// [amalgam patch] True when the window manager calls OUR window active (_NET_ACTIVE_WINDOW) but the keyboard focus is at another,
+// ordinary window: the contradiction XWayland produced. A popup (override-redirect: menu, launcher) may hold the keyboard.
+#if defined(RGFW_X11) && !defined(RGFW_WAYLAND)
+static int amalgam_ignore_x_error(Display *d, XErrorEvent *e) { (void)d; (void)e; return 0; }   // the other window may vanish
+#endif
+bool amalgam_KeyboardStranded(void);
+bool amalgam_KeyboardStranded(void)
+{
+#if defined(RGFW_X11) && !defined(RGFW_WAYLAND)
+    Display *d = _RGFW->display;
+    Window mine = platform.window->src.window, root = DefaultRootWindow(d), focus = None, active = None, w, parent, up, *kids;
+    Atom type;
+    int revert, fmt;
+    unsigned long n = 0, left = 0;
+    unsigned int nkids;
+    unsigned char *prop = NULL;
+    XWindowAttributes at;
+    bool stranded = false;
+    int (*before)(Display *, XErrorEvent *);
+    XGetInputFocus(d, &focus, &revert);
+    if (focus == mine) return false;
+    if (XGetWindowProperty(d, root, XInternAtom(d, "_NET_ACTIVE_WINDOW", False), 0, 1, False, XA_WINDOW, &type, &fmt, &n, &left, &prop) == Success && prop) {
+        if (n == 1) active = *(Window *)prop;
+        XFree(prop);
+    }
+    if (active != mine) return false;
+    if (focus == None || focus == PointerRoot || focus == root) return true;
+    before = XSetErrorHandler(amalgam_ignore_x_error);
+    for (w = focus; w != mine; w = parent) {             // up to its top-level window
+        kids = NULL; parent = None;
+        if (!XQueryTree(d, w, &up, &parent, &kids, &nkids)) break;
+        if (kids) XFree(kids);
+        if (parent == root || parent == None) { stranded = XGetWindowAttributes(d, w, &at) && !at.override_redirect; break; }
+    }
+    XSync(d, False);
+    XSetErrorHandler(before);
+    return stranded;
+#else
+    return false;
 #endif
 }
 

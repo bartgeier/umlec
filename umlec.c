@@ -3944,6 +3944,8 @@ extern void amalgam_WaitForEvents(double seconds);
 extern bool amalgam_HasUnreadInput(void);
 extern unsigned amalgam_HeldModifiers(void);
 extern void amalgam_TakeKeyboard(void);
+extern bool amalgam_KeyboardStranded(void);
+#define STRANDED_WAIT 0.2                  /* seconds the contradiction must last: a normal change of windows passes through it */
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
 
@@ -4016,6 +4018,7 @@ int main(int argc, char **argv)
     Vector2 prev_m = { -1, -1 };
     int shown_fps = 0, keys_prev = 0;
     bool woke_early = false;
+    double stranded_since = 0, stranded_looked = 0;
     long frames_drawn = 0, idle_waits = 0, idle_early = 0;
 
     for (a = 1; a < argc; a++) {
@@ -4138,6 +4141,7 @@ int main(int argc, char **argv)
             }
             if (status[0] && status_until > now && status_until - now < to) to = status_until - now;   /* message expires */
             if (run_seconds > 0 && run_seconds - now < to) to = run_seconds - now;
+            if (stranded_since > 0 && to > 0.05) to = 0.05;                              /* look again soon */
             if (to < 0.001) to = 0.001;
             amalgam_WaitForEvents(to + 0.002);
             PollInputEvents();                           /* ingest whatever woke us, before the frame logic reads input */
@@ -4145,6 +4149,14 @@ int main(int argc, char **argv)
             woke_early = (GetTime() - now) < to - 0.003;
             idle_waits++; if (woke_early) idle_early++;
             ui_now = GetTime();
+        }
+        {   double now = GetTime();                       /* the keyboard stayed elsewhere although we are the active window? */
+            if (now - stranded_looked >= 0.05) {
+                stranded_looked = now;
+                if (!amalgam_KeyboardStranded()) stranded_since = 0;
+                else if (stranded_since <= 0) stranded_since = now;
+                else if (now - stranded_since >= STRANDED_WAIT) { TRACE("window.keyboard", "taken back"); amalgam_TakeKeyboard(); stranded_since = 0; }
+            }
         }
         if (close_req) request_action(AFTER_QUIT, NULL); /* asks about unsaved changes first */
         if (quit_now || stop_requested) break;

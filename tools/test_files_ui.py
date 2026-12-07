@@ -116,7 +116,7 @@ def stuck_keyboard(name):
         print("%-26s ok    (skipped: needs a virtual display)" % name); return True
     t = open(trace).read() if os.path.exists(trace) else ""
     zooms = [float(z) for z in re.findall(r"view .*zoom=([0-9.]+)", t)]
-    ok = "focus_back=1" in r.stdout and any(z > 1.05 for z in zooms) and re.search(r"input\.key +code=65 .*ctrl=1", t) is not None
+    ok = all(k + "=1" in r.stdout for k in ("focus_back", "left_inactive", "left_popup", "taken_back")) and any(z > 1.05 for z in zooms) and re.search(r"input\.key +code=65 .*ctrl=1", t) is not None
     print("%-26s %s" % (name, "ok" if ok else "FAIL  -> %s zooms=%s %s" % (r.stdout.strip(), zooms, r.stderr.strip())))
     return ok
 scenarios = {
