@@ -1076,12 +1076,13 @@ static void tri(Vector2 a, Vector2 b, Vector2 c, Color fill)
 #define HEAD_LEN   13.0f
 #define HEAD_DEPTH (HEAD_LEN*0.8660254f)      /* along the line */
 #define HEAD_HALF  (HEAD_LEN*0.5f)            /* to each side */
-static void draw_head(int tok, Vector2 tip, Vector2 from, Color fg)
+static void draw_head(int tok, Vector2 tip, Vector2 from, float lw, Color fg)      /* lw: of the arrow, as thick as its line */
 {
     float dx = tip.x - from.x, dy = tip.y - from.y, d = sqrtf(dx*dx + dy*dy), k, depth, half, px, py;
     Vector2 a, b;
     if (tok <= 0 || d < 1e-3f) return;
     dx /= d; dy /= d;
+    lw = fmaxf(lw*line_mul, 1.0f);
     k = fmaxf(8.0f, HEAD_LEN*cam.zoom)/HEAD_LEN;          /* never tinier than 8 px on screen */
     depth = HEAD_DEPTH*k; half = HEAD_HALF*k;
     px = -dy; py = dx;
@@ -1089,17 +1090,17 @@ static void draw_head(int tok, Vector2 tip, Vector2 from, Color fg)
     b = (Vector2){ tip.x - dx*depth - px*half, tip.y - dy*depth - py*half };
     if (tok == 1) {
         Vector2 p[3]; p[0] = a; p[1] = tip; p[2] = b;
-        aa_strip(p, 3, false, fmaxf(line_mul, 1.0f), fg);
+        aa_strip(p, 3, false, lw, fg);
     } else if (tok <= 3) {
         Vector2 p[3]; p[0] = tip; p[1] = a; p[2] = b;
         tri(tip, a, b, tok == 2 ? WHITE : fg);
-        aa_strip(p, 3, true, fmaxf(line_mul, 1.0f), fg);
+        aa_strip(p, 3, true, lw, fg);
     } else {
         Vector2 far = { tip.x - dx*depth*2, tip.y - dy*depth*2 };
         Color fill = tok == 4 ? WHITE : fg;
         tri(tip, a, b, fill); tri(far, a, b, fill);
         {   Vector2 p[4]; p[0] = tip; p[1] = a; p[2] = far; p[3] = b;
-            aa_strip(p, 4, true, fmaxf(line_mul, 1.0f), fg); }
+            aa_strip(p, 4, true, lw, fg); }
     }
 }
 
@@ -1451,7 +1452,7 @@ static void draw_elem(Elem *e)
             Vector2 p1 = { sxf(e->x + e->pts[1].x), syf(e->y + e->pts[1].y) };
             Vector2 pn = { sxf(e->x + e->pts[e->npts - 1].x), syf(e->y + e->pts[e->npts - 1].y) };
             Vector2 pm = { sxf(e->x + e->pts[e->npts - 2].x), syf(e->y + e->pts[e->npts - 2].y) };
-            if (z > 0.15f) { draw_head(e->ltok, p0, p1, e->fg); draw_head(e->rtok, pn, pm, e->fg); }
+            if (z > 0.15f) { draw_head(e->ltok, p0, p1, e->lw, e->fg); draw_head(e->rtok, pn, pm, e->lw, e->fg); }
         }
         if (z >= LOD_TEXT && e->nln > 0) draw_relation_text(e);
         if (z >= LOD_TEXT) end_texts_run(e, true, NULL);
@@ -1511,7 +1512,7 @@ static void draw_elem(Elem *e)
         } else if (e->shape == SH_ELLIPSE) {
             ellipse_outline(r.x + r.width/2, r.y + r.height/2, r.width/2, r.height/2, edge_width(e->lw), e->fg);
         } else if (e->shape == SH_ROUND) {
-        {   float t = edge_width(e->lw), in = floorf((t + 1.0f)/2);                  /* on the edge, where the lines of a class lie */
+        {   float t = border_px(e->lw), in = floorf((t + 1.0f)/2);                   /* on the edge, where the lines of a class lie */
             round_outline((Rectangle){ r.x + in, r.y + in, r.width - 2*in, r.height - 2*in },
                           fmaxf(0.0f, round_amount(r)*fminf(r.width, r.height)/2 - in), t, e->fg);
         }

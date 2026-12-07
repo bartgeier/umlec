@@ -826,3 +826,6 @@ the border of a class, note, state and use case is 1, 1.5 and 2 units wide, i.e.
 (1, 2, 3). umlec drew states 1, 2, 3 (too bold), and ignored lw on use cases. `edge_width()` / `border_px()` now give (lw+1)/2 for all four,
 the same on screen (times `--line-width`) and in an export (times the scale); it no longer grows with the zoom. After the change umlec's 2x
 export matches UMLet's widths to 0.01 units for every graphic.
+
+Follow-up (2026-12-07): arrow heads (open, triangle, diamond) are as thick as their line (`lw`). A state border uses whole pixels
+(`border_px()`): the 1.5 px of lw=2 in a 1x export left gaps between the straight sides and the corner arcs.
