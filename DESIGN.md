@@ -838,3 +838,11 @@ case of `linewidth_from_original_umlet.png` is lw units wide on its diagonals, s
 (lw times a normal line) is used for dividers, actor, the special states, note fold, use case and state corners; thick outlines are cut at
 the element (`aa_clip`). The cut moves vertices only, so it is off for the decision and the termination cross. Text underlines keep the
 normal width. NOT compared with UMLet: dividers, actor and special states (`examples/linewidth_shapes.uxf` is the file to export).
+
+## 46. One line width per element: nicer than UMLet on purpose (2026-12-07)
+
+The user: with UMLet's cutting (section 45) the rounded corners and ellipses look bolder than the straight sides, as in UMLet itself;
+before it looked nicer. Decided: do NOT copy that. All lines of an element (border, corners, curves, dividers, fold, actor, special
+states) have the same width, (lw+1)/2 of a normal line; filled discs keep their size. Arrows and their heads stay lw times. The cutting
+(`aa_clip`) is gone. This is an intended difference from UMLet.
+The trace now also records window focus and Ctrl / Right Alt at each wheel step (open: Ctrl+wheel after moving the window on Hyprland).
