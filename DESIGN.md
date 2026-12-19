@@ -884,3 +884,13 @@ UMLet and umlec; the picture is for other programs.)
   (about 16 MB) is not offered (no INCR transfer). Wayland-native and macOS: no picture yet. Windows: not yet (needs CF_DIB/PNG).
 - Test: scenario `copy_puts_picture_on_clipboard`; the helper's new step `clip FILE` asks the clipboard for `image/png` like a word
   processor would, and the test checks size, 192 dpi and that it is opaque.
+
+## 50. Text is cut at the border of its element (2026-12-19)
+
+UMLet paints every element through Swing inside the element's own rectangle (screen and export alike), so a line that is too long or
+more lines than the box is high are CUT at the border; they do not run out of it. umlec now does the same for the text block of
+boxes (states, classes, notes, use cases, generic): `text_sticks_out()` is a cheap pre-check in the layout and only an element whose
+text really sticks out gets a scissor (a scissor flushes the draw batch, so not every element). Palette thumbnails are not
+clipped by the element (the palette has its own scissor; a second one would switch it off). Borders, ellipses and arrows are not
+clipped (see section 46). What umlec does NOT do (yet), as UMLet does with `style=wordwrap`: wrap long lines. `style=` and
+`autoresize` are read but ignored. Test: reference picture `text_cut` (a long state line, a class with more lines than fit, a note).

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1">
+  <zoom_level>10</zoom_level>
+  <help_text>Text that does not fit is cut at the border of its element, like in UMLet.</help_text>
+  <element>
+    <id>UMLState</id>
+    <coordinates><x>10</x><y>10</y><w>120</w><h>50</h></coordinates>
+    <panel_attributes>State hiermit teilen wir ihnen mit dass</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates><x>160</x><y>10</y><w>120</w><h>50</h></coordinates>
+    <panel_attributes>Fits</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLClass</id>
+    <coordinates><x>10</x><y>90</y><w>120</w><h>60</h></coordinates>
+    <panel_attributes>Name
+--
+-a: int
+-b: int
+-c: int
+-d: int
+-e: int</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLNote</id>
+    <coordinates><x>160</x><y>90</y><w>120</w><h>60</h></coordinates>
+    <panel_attributes>a very long line of a note that is wider than the note
+second line</panel_attributes>
+    <additional_attributes/>
+  </element>
+</diagram>

@@ -1129,6 +1129,29 @@ static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float 
 
 static const Color SELC = { 0, 120, 255, 255 };
 
+/* UMLet paints every element inside its own rectangle: text that does not fit (a long line, more lines than the height) is cut at
+ * the border. A scissor costs a batch flush, so only an element whose text really sticks out gets one. This is a cheap
+ * pre-check in the layout of the text block below (y = top of the first line box, in screen px): the last line box ends below the
+ * element, or a line may be wider than it (the width is measured only if the line could be: more than 1 em per character). */
+static bool text_sticks_out(const Elem *e, float rw, float bottom, float y, float lh, float size)
+{
+    int i, seen = 0;
+    float avail = rw - TEXT_INSET*cam.zoom;
+    for (i = 0; i < e->nln; i++) {
+        const Ln *l = &e->ln[i];
+        if (l->divider) { y += seen ? 5.0f*cam.zoom : 10.0f*cam.zoom; continue; }
+        seen = 1;
+        if (y + lh > bottom) return true;
+        if ((float)l->len*size > avail && l->len > 0) {
+            char buf[512]; int n = l->len < 511 ? l->len : 511;
+            memcpy(buf, e->text + l->off, n); buf[n] = 0;
+            if (doc_text_w(buf, size, (l->bold ? FS_BOLD : 0) | (l->italic ? FS_ITALIC : 0)) > avail) return true;
+        }
+        y += lh;
+    }
+    return false;
+}
+
 /* ---- resize handles: 4 corners + 4 edge middles of a single selected box ----
  * A handle is named by (hx,hy): -1 = left/top edge, +1 = right/bottom edge, 0 = middle (that axis is not touched).
  * The edge-middle handles are left out on boxes smaller than 28 px (screen) in that direction, where they would
@@ -1532,12 +1555,15 @@ static void draw_elem(Elem *e)
              * and just leaves 10 units. */
             float size = doc_px()*z, lh = doc_line()*z, y = text_block_top(0, ry, rh, 0, z);
             int i, section = 0, seen_text = 0;
+            bool clip;
             if (e->valign != 0) {                                                 /* valign=center / bottom (UMLet's TextPrintFacet) */
                 float total = 0;
                 int any = 0;
                 for (i = 0; i < e->nln; i++) { if (e->ln[i].divider) total += any ? 5.0f*z : 10.0f*z; else { total += lh; any = 1; } }
                 y = text_block_top(e->valign, ry, rh, total, z);
             }
+            clip = !style_default && text_sticks_out(e, rw, ry + rh, y, lh, size);       /* palette thumbnails have their own scissor */
+            if (clip) BeginScissorMode((int)r.x, (int)r.y, (int)r.width, (int)r.height);
             for (i = 0; i < e->nln; i++) {
                 const Ln *l = &e->ln[i];
                 if (l->divider) {
@@ -1554,6 +1580,7 @@ static void draw_elem(Elem *e)
                     y += lh;
                 }
             }
+            if (clip) EndScissorMode();
         }
         if (e->sel) draw_sel_box(r);
     }
