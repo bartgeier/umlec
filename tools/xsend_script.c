@@ -16,6 +16,7 @@
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
  *   menu N                       click File, then menu item N
+ *   cliptext FILE                ask the X clipboard for its text (UTF8_STRING) and save it to FILE
  *   clip FILE                    ask the X clipboard for the picture (target image/png), like a word processor, and save it to FILE;
  *                                with no picture on the clipboard FILE is not made; stderr says what the targets were
  *   close                        send WM_DELETE_WINDOW
@@ -249,6 +250,11 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "menu")) {
             a1 = strtok(NULL, " \r\n"); sync_size(); click(8 + 29, 22, 1); usleep(250000); click(150, 44 + 4 + atoi(a1)*30 + 15, 1);
+        }
+        else if (!strcmp(cmd, "cliptext")) {
+            char *file = strtok(NULL, "\r\n"); unsigned long n = 0; unsigned char *txt = clip_request("UTF8_STRING", &n);
+            if (!txt) fprintf(stderr, "helper: cliptext: no text on the clipboard\n");
+            else { FILE *f = fopen(file, "wb"); if (f) { fwrite(txt, 1, n, f); fclose(f); } fprintf(stderr, "helper: cliptext: %lu bytes\n", n); free(txt); }
         }
         else if (!strcmp(cmd, "clip")) {
             char *file = strtok(NULL, "\r\n"); unsigned long n = 0; unsigned char *png = clip_request("image/png", &n);

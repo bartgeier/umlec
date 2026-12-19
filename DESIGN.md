@@ -899,3 +899,18 @@ the width is that of the ellipse at the top and bottom of each line. Measured in
 change with the zoom or between screen and export. Each wrapped line keeps the alignment (`halign=`), `valign=` counts the wrapped
 lines, and nothing is printed below the element (UMLet does the same). Reference picture `text_wrap`. Not done: `style=autoresize`
 and `style=noresize` (read, ignored); the palette states do not carry `style=wordwrap` (as in UMLet). Test: reference picture `text_cut` (a long state line, a class with more lines than fit, a note).
+
+## 51. Help > Keywords for elements (2026-12-19)
+
+The Help button now has two entries: "Keyboard and mouse" (F1, as before) and "Keywords for elements". The second opens a scrollable
+list (wheel, scroll bar) of the lines that can go into the text of an element: text formats (`--`, `*bold*`, `/italic/`, `_underlined_`,
+`// comment`), colours (`bg=`, `fg=`, `transparency=`, the colour names), lines (`lw=`, `lt=` for boxes and arrows, the arrow
+heads, `m1= m2= r1= r2=`), text position (`halign=`, `valign=`, `style=wordwrap`), special states (`type=`), `layer=` and the file
+settings (`fontsize=`, `fontfamily=`). Only keywords umlec really understands are listed (`group=`, `template=`, `autoresize` etc. are
+read but ignored, so they are not offered). ONE click on a line copies its text to the system clipboard (as plain text), shows
+it in the status line and closes the list; then Ctrl+V in the text of an element (a line of its own) pastes it. Lines without
+text to copy are notes (the colour names). The data is the table `KEYWORDS` in umlec.c: add a keyword there when one is implemented.
+- While a table is open the wheel no longer scrolls the sheet behind it (`in_canvas` excludes `help_open`).
+- Fix found by the test: the X11 clipboard text was served WITH its terminating NUL byte (RGFW counts it), so other programs could
+  paste a stray character; the amalgam patch serves `clipboard_len - 1` bytes.
+- Tests: scenario `help_keyword_copies` (menu, click the `--` line, read the clipboard through the new helper step `cliptext FILE`).

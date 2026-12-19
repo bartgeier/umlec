@@ -151,7 +151,19 @@ def clip_picture():
     os.makedirs(os.path.join(SCR, name), exist_ok=True)
     if os.path.exists(png): os.remove(png)
     return run(name, {"a.uxf": doc("One", "Two")}, "TMP/a.uxf " + FR, ["key a ctrl", "key c ctrl", "wait 600", "clip " + png, "wait 200"], check)
+def keyword_copy():
+    """Help > Keywords for elements: clicking the line "--" copies it to the clipboard and closes the table."""
+    name = "help_keyword_copies"
+    txt = os.path.join(SCR, name, "clip.txt")
+    def check(tmp, out, took):
+        got = open(txt, encoding="utf-8").read() if os.path.exists(txt) else None
+        ok = got == "--" and happened(tmp, "help.open", "table=keywords") and happened(tmp, "help.copy", "text=") and happened(tmp, "help.close")
+        return ok, "clipboard text %r, trace: %s" % (got, [l for l in trace(tmp) if "help" in l][-4:])
+    os.makedirs(os.path.join(SCR, name), exist_ok=True)
+    if os.path.exists(txt): os.remove(txt)
+    return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 97", "wait 600", "click 490 170", "wait 400", "cliptext " + txt, "wait 200"], check)
 scenarios = {
+ "help_keyword_copies": keyword_copy,
  "copy_puts_picture_on_clipboard": clip_picture,
  "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
  "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),

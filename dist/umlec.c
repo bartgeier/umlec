@@ -23397,6 +23397,8 @@ static bool file_menu_open = false;
 static bool ctx_open = false;                           /* the right-click menu */
 static bool help_menu_open = false, help_open = false;    /* the Help menu under its button; the table of keys and mouse actions */
 static bool help_fresh = false;                          /* the table was opened in this frame: that click must not close it */
+static int help_page = 0;                                /* 0 keys and mouse, 1 keywords for the text of elements */
+static float kw_scroll = 0;                              /* scroll position of the keyword list (px) */
 
 /* ---- paths: '/' separators everywhere, absolute and canonical ---- */
 static void path_slashes(char *p) { for (; *p; p++) if (*p == '\\') *p = '/'; }
@@ -24041,28 +24043,34 @@ static void menu_draw(double now)
     else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) file_menu_open = false;
 }
 
-/* ---- Help: a menu with one entry, which shows the table of keys and mouse actions ---- */
-static void help_show(bool on)
+/* ---- Help: a menu with two entries: the table of keys and mouse actions, and the list of keywords for the text of elements ---- */
+static void help_show_page(bool on, int page)
 {
-    if (on == help_open) return;
+    if (on == help_open && (!on || page == help_page)) return;
     help_open = on; help_fresh = on;
-    if (on) { help_menu_open = false; file_menu_open = false; ctx_open = false; }
-    TRACE(on ? "help.open" : "help.close", "table=keys");
+    if (on) { help_page = page; kw_scroll = 0; help_menu_open = false; file_menu_open = false; ctx_open = false; }
+    TRACE(on ? "help.open" : "help.close", "table=%s", help_page == 1 ? "keywords" : "keys");
     dirty = true;
 }
+static void help_show(bool on) { help_show_page(on, 0); }
 static void help_menu_draw(void)
 {
+    static const char *const ITEM[2] = { "Keyboard and mouse", "Keywords for elements" };
     Rectangle fb = { 280, 7, 62, 30 };
-    Rectangle mr = { 280, (float)TOOL_H, 260, 38 };
-    Rectangle row = { mr.x + 4, mr.y + 4, mr.width - 8, 30 };
+    Rectangle mr = { 280, (float)TOOL_H, 260, 68 };
     Vector2 m = GetMousePosition();
-    bool hover = CheckCollisionPointRec(m, row), lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    int i;
     DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
-    if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
-    text_draw("Keyboard and mouse", (Vector2){ row.x + 10, row.y + 5 }, 18, BLACK);
-    text_draw("F1", (Vector2){ row.x + row.width - text_w("F1", 15) - 10, row.y + 7 }, 15, GRAY);
-    if (hover && lp) { TRACE("menu.choose", "menu=help item=\"Keyboard and mouse\""); help_show(true); return; }
+    for (i = 0; i < 2; i++) {
+        Rectangle row = { mr.x + 4, mr.y + 4 + (float)i*30, mr.width - 8, 30 };
+        bool hover = CheckCollisionPointRec(m, row);
+        if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
+        text_draw(ITEM[i], (Vector2){ row.x + 10, row.y + 5 }, 18, BLACK);
+        if (i == 0) text_draw("F1", (Vector2){ row.x + row.width - text_w("F1", 15) - 10, row.y + 7 }, 15, GRAY);
+        if (hover && lp) { TRACE("menu.choose", "menu=help item=\"%s\"", ITEM[i]); help_show_page(true, i); return; }
+    }
     if (IsKeyPressed(KEY_ESCAPE)) help_menu_open = false;
     else if (lp && !CheckCollisionPointRec(m, mr) && !CheckCollisionPointRec(m, fb)) help_menu_open = false;
 }
@@ -24108,8 +24116,124 @@ static const char *const HELP[][2] = {
     { "Leave the box", "Esc" },
     { "This help", "F1" } };
 #define HELP_N ((int)(sizeof HELP/sizeof HELP[0]))
+
+/* { text to copy, what it does, used for }; a NULL `what` is a heading, an empty text to copy is a note (not clickable). */
+static const char *const KEYWORDS[][3] = {
+    { "Lines of text", NULL, NULL },
+    { "--", "divider line", "class, state, use case" },
+    { "*bold*", "this whole line bold", "all elements" },
+    { "/italic/", "this whole line italic", "all elements" },
+    { "_underlined_", "this whole line underlined", "all elements" },
+    { "// comment", "line that is not shown", "all elements" },
+    { "Colours", NULL, NULL },
+    { "bg=lightgray", "background colour", "boxes" },
+    { "fg=blue", "colour of lines and text", "all elements" },
+    { "transparency=50", "0 solid ... 100 see-through", "boxes" },
+    { "", "names: black white red green blue yellow", "" },
+    { "", "orange magenta cyan pink gray lightgray", "" },
+    { "", "darkgray transparent, or #rrggbb", "" },
+    { "Lines", NULL, NULL },
+    { "lw=2", "line width: 1, 2, 3 ...", "all elements" },
+    { "lt=.", "dashed border (.. dotted)", "boxes" },
+    { "lt=-", "plain line", "arrow" },
+    { "lt=.", "dashed line (.. dotted)", "arrow" },
+    { "lt=->", "open arrow at the end", "arrow" },
+    { "lt=<-", "open arrow at the start", "arrow" },
+    { "lt=<->", "open arrows at both ends", "arrow" },
+    { "lt=->>", "hollow triangle", "arrow" },
+    { "lt=->>>", "filled triangle", "arrow" },
+    { "lt=->>>>", "hollow diamond", "arrow" },
+    { "lt=->>>>>", "filled diamond", "arrow" },
+    { "lt=.>", "dashed with an arrow (..> dotted)", "arrow" },
+    { "m1=text", "text near the start", "arrow" },
+    { "m2=text", "text near the end", "arrow" },
+    { "r1=role", "role name at the start", "arrow" },
+    { "r2=role", "role name at the end", "arrow" },
+    { "Text position", NULL, NULL },
+    { "halign=left", "left (center, right)", "boxes" },
+    { "valign=top", "at the top (center, bottom)", "boxes" },
+    { "style=wordwrap", "wrap long lines at the element", "boxes" },
+    { "Special states", NULL, NULL },
+    { "type=initial", "start of the machine", "special state" },
+    { "type=final", "end of the machine", "special state" },
+    { "type=decision", "diamond", "special state" },
+    { "type=termination", "cross", "special state" },
+    { "type=flow_final", "circle with a cross", "special state" },
+    { "type=history", "shallow history (H)", "special state" },
+    { "type=history_deep", "deep history (H*)", "special state" },
+    { "Order", NULL, NULL },
+    { "layer=1", "higher layers are drawn on top", "all elements" },
+    { "File settings (right side)", NULL, NULL },
+    { "fontsize=14", "font size of the whole diagram", "file settings" },
+    { "fontfamily=SansSerif", "or Serif, Monospaced", "file settings" } };
+#define KEYWORDS_N ((int)(sizeof KEYWORDS/sizeof KEYWORDS[0]))
+#define KW_ROW_H 23.0f
+static void kw_draw(int W, int H)
+{
+    float pw = fminf(900, (float)W - 20), ph = fminf(720, (float)H - 20), content = (float)KEYWORDS_N*KW_ROW_H;
+    Rectangle p = { ((float)W - pw)/2, ((float)H - ph)/2, pw, ph }, lr, ok;
+    Vector2 m = GetMousePosition();
+    Color blue = { 0, 90, 190, 255 };
+    float x1, x2, x3, maxs;
+    int i, hit = -1;
+    lr = (Rectangle){ p.x + 8, p.y + 96, p.width - 16, p.height - 96 - 54 };
+    ok = (Rectangle){ p.x + p.width - 100, p.y + p.height - 42, 88, 30 };
+    x1 = lr.x + 8; x2 = lr.x + 268; x3 = lr.x + 668;
+    maxs = fmaxf(0, content - lr.height);
+    if (CheckCollisionPointRec(m, p)) kw_scroll -= GetMouseWheelMove()*KW_ROW_H*3;
+    kw_scroll = clampf(kw_scroll, 0, maxs);
+    DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
+    DrawRectangleRec(p, (Color){ 252, 252, 252, 255 });
+    DrawRectangleLinesEx(p, 1, (Color){ 100, 100, 100, 255 });
+    text_draw("Keywords for the text of an element", (Vector2){ p.x + 16, p.y + 12 }, 22, BLACK);
+    text_draw("Click a line to copy it, then paste it with Ctrl+V into the text of an element (a line of its own).", (Vector2){ p.x + 16, p.y + 44 }, 15, (Color){ 70, 70, 70, 255 });
+    text_draw_s("Copy", (Vector2){ x1, p.y + 72 }, 16, blue, FS_BOLD);
+    text_draw_s("What it does", (Vector2){ x2, p.y + 72 }, 16, blue, FS_BOLD);
+    text_draw_s("Used for", (Vector2){ x3, p.y + 72 }, 16, blue, FS_BOLD);
+    DrawLine((int)(p.x + 8), (int)(lr.y - 2), (int)(p.x + p.width - 8), (int)(lr.y - 2), (Color){ 190, 190, 190, 255 });
+    BeginScissorMode((int)lr.x, (int)lr.y, (int)lr.width, (int)lr.height);
+    for (i = 0; i < KEYWORDS_N; i++) {
+        float y = lr.y + (float)i*KW_ROW_H - kw_scroll;
+        Rectangle row = { lr.x, y, lr.width - 12, KW_ROW_H };
+        if (y + KW_ROW_H < lr.y || y > lr.y + lr.height) continue;
+        if (!KEYWORDS[i][1]) {
+            text_draw_s(KEYWORDS[i][0], (Vector2){ x1, y + 2 }, 16, blue, FS_BOLD);
+            DrawLine((int)lr.x, (int)(y + KW_ROW_H - 1), (int)(lr.x + lr.width - 12), (int)(y + KW_ROW_H - 1), (Color){ 215, 215, 215, 255 });
+            continue;
+        }
+        if (KEYWORDS[i][0][0] && CheckCollisionPointRec(m, row) && CheckCollisionPointRec(m, lr)) {
+            hit = i;
+            DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
+        }
+        text_draw(KEYWORDS[i][0], (Vector2){ x1, y + 2 }, 16, BLACK);
+        text_draw(KEYWORDS[i][1], (Vector2){ x2, y + 2 }, 16, (Color){ 70, 70, 70, 255 });
+        text_draw(KEYWORDS[i][2], (Vector2){ x3, y + 2 }, 16, GRAY);
+    }
+    EndScissorMode();
+    if (maxs > 0) {                                                    /* scroll bar */
+        float th = fmaxf(24, lr.height*lr.height/content), ty = lr.y + (lr.height - th)*(kw_scroll/maxs);
+        DrawRectangle((int)(lr.x + lr.width - 8), (int)ty, 6, (int)th, (Color){ 170, 170, 170, 255 });
+    }
+    DrawRectangleRec(ok, CheckCollisionPointRec(m, ok) ? (Color){ 200, 220, 255, 255 } : (Color){ 225, 225, 225, 255 });
+    DrawRectangleLinesEx(ok, 1, (Color){ 110, 110, 110, 255 });
+    text_draw("Close", (Vector2){ ok.x + (ok.width - text_w("Close", 18))/2, ok.y + 6 }, 18, BLACK);
+    if (help_fresh) { help_fresh = false; return; }
+    if (hit >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        char msg[160];
+        SetClipboardText(KEYWORDS[hit][0]);
+        TRACE("help.copy", "text=%s", tq(KEYWORDS[hit][0]));
+        snprintf(msg, sizeof msg, "copied %s - paste it with Ctrl+V into the text of an element", KEYWORDS[hit][0]);
+        set_status(msg);
+        help_show(false);
+        return;
+    }
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) ||
+        (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (CheckCollisionPointRec(m, ok) || !CheckCollisionPointRec(m, p)))) help_show(false);
+}
+
 static void help_draw(int W, int H)
 {
+    if (help_page == 1) { kw_draw(W, H); return; }
     float pw = fminf(900, (float)W - 20), rows, rh, fs, ph, x, y, col;
     Rectangle p, ok;
     Vector2 m = GetMousePosition();
@@ -24868,7 +24992,7 @@ int main(int argc, char **argv)
         if (!modal && IsKeyPressed(KEY_F1) && drag == DM_NONE && pal_drag < 0) help_show(!help_open);   /* never in the middle of a drag */
         if (!modal_in && !ctx_open) { tabs_input(W); sb_input(W, H, drag == DM_NONE && pal_drag < 0); }
         else sb_drag = 0;
-        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag && !ctx_open;
+        in_canvas = m.y >= TB_H && m.x < (float)(W - PANEL_W - SB_W) && m.y < (float)(H - SB_W) && !sb_drag && !ctx_open && !help_open;
         /* AltGr is reported as Ctrl+RightAlt on Windows: with RightAlt down it is typing, not a shortcut */
         ctrl = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) || IsKeyDown(KEY_LEFT_SUPER)) && !IsKeyDown(KEY_RIGHT_ALT);
         shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
@@ -60543,7 +60667,7 @@ void RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);
 		for (i = 0; i < (u32)count; i += 2) {
 			if (targets[i] == UTF8_STRING || targets[i] == XA_STRING)
 				XChangeProperty(_RGFW->display, request->requestor, targets[i + 1], targets[i],
-					8, PropModeReplace, (const unsigned char *)_RGFW->clipboard, (i32)_RGFW->clipboard_len);
+					8, PropModeReplace, (const unsigned char *)_RGFW->clipboard, (i32)(_RGFW->clipboard_len > 0 ? _RGFW->clipboard_len - 1 : 0));
 			else
 				targets[i + 1] = None;
 		}
@@ -60566,7 +60690,7 @@ void RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);
 			if (request->target != formats[i])
 				continue;
 			XChangeProperty(_RGFW->display, request->requestor, request->property, request->target,
-								8, PropModeReplace, (u8*) _RGFW->clipboard, (i32)_RGFW->clipboard_len);
+								8, PropModeReplace, (u8*) _RGFW->clipboard, (i32)(_RGFW->clipboard_len > 0 ? _RGFW->clipboard_len - 1 : 0));
 		}
 	}
 

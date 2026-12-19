@@ -77,7 +77,7 @@ umlec [file.uxf ...] [--line-width N] [--export out.png [--export-scale S]]
 | `--export-scale S` | size of the exported picture, for example `2` |
 | `--trace FILE` | record what the program does (`-` prints it) |
 
-Press **F1** or use **Help** in the toolbar for the table of keyboard shortcuts and mouse actions.
+Press **F1** or use **Help** in the toolbar for the table of keyboard shortcuts and mouse actions. **Help > Keywords for elements** lists the lines you can put into the text of an element (`bg=`, `lw=`, `valign=`, `lt=->`, ...); click one to copy it, then paste it with Ctrl+V.
 
 **File settings:** click an empty spot on the sheet and type into the box on the right, as in UMLet.
 For example:

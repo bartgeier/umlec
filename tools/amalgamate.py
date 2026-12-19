@@ -171,6 +171,14 @@ PATCHES += [
      '    amalgam_clip_png_clear();   /* [amalgam patch] a new text clipboard has no picture until amalgam_SetClipboardPNG() adds one */\n    /* request ownership of the clipboard section and request to convert it, this means its our job to convert it */\n\tXSetSelectionOwner(_RGFW->display, CLIPBOARD, _RGFW->helperWindow, CurrentTime);'),
 ]
 
+# The text of the X11 clipboard is served WITH its terminating NUL (clipboard_len counts it): other programs would paste it as a stray character.
+PATCHES += [
+    ('\t\t\t\t\t8, PropModeReplace, (const unsigned char *)_RGFW->clipboard, (i32)_RGFW->clipboard_len);',
+     '\t\t\t\t\t8, PropModeReplace, (const unsigned char *)_RGFW->clipboard, (i32)(_RGFW->clipboard_len > 0 ? _RGFW->clipboard_len - 1 : 0));'),
+    ('\t\t\t\t\t\t\t\t8, PropModeReplace, (u8*) _RGFW->clipboard, (i32)_RGFW->clipboard_len);',
+     '\t\t\t\t\t\t\t\t8, PropModeReplace, (u8*) _RGFW->clipboard, (i32)(_RGFW->clipboard_len > 0 ? _RGFW->clipboard_len - 1 : 0));'),
+]
+
 # Exact (unrounded) glyph advances: raylib keeps them only in whole pixels of the size a font was loaded at.
 _ADV_ANCHOR = "// Load font data for further use\n// NOTE: Requires TTF font memory data and can generate SDF data\nGlyphInfo *LoadFontData("
 PATCHES += [(_ADV_ANCHOR, """// [amalgam patch] Advance of every codepoint in the font's own units; false if the data is no usable TrueType font.
