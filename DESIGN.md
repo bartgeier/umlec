@@ -917,7 +917,8 @@ text to copy are notes (the colour names). The data is the table `KEYWORDS` in u
 
 ## 52. Update button, step 1: look only (2026-12-19)
 
-A button "Update" at the right end of the toolbar (hidden in a window narrower than 760 px) tells whether a newer umlec is published
+A button "Check for update" at the right end of the toolbar (hidden in a window narrower than 760 px; the label is the same in every
+state, the colour and the tooltip say what the check found) tells whether a newer umlec is published
 on GitHub: GREEN = this is the newest release, RED = a newer release exists, GRAY = not known (not checked yet, checking, not
 connected, no release yet, or Windows). A hover tooltip says which, in words; a click does this: gray -> check now and say the
 result in the status line; red -> open the release page in the browser; green -> say so and look again quietly.

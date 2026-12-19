@@ -3978,10 +3978,13 @@ static void upd_click(void)
     default: upd_start(true); break;
     }
 }
+/* The label is always the same (it says what the button DOES); the colour and the tooltip say what the check found. */
+#define UPD_LABEL "Check for update"
 /* the button at the right end of the toolbar, and its tooltip */
 static void upd_button(int W, bool live)
 {
-    Rectangle b = { (float)(W - 114), 7, 106, 30 };
+    float bw = text_w(UPD_LABEL, 18) + 24;
+    Rectangle b = { (float)W - 8 - bw, 7, bw, 30 };
     Vector2 m = GetMousePosition();
     bool hover = CheckCollisionPointRec(m, b);
     Color c = upd_state == UPD_CURRENT ? (Color){ 120, 205, 120, 255 } : upd_state == UPD_AVAILABLE ? (Color){ 235, 100, 100, 255 } : (Color){ 200, 200, 200, 255 };
@@ -3989,7 +3992,7 @@ static void upd_button(int W, bool live)
     if (hover && live) { c.r = (unsigned char)fminf(255, c.r + 25); c.g = (unsigned char)fminf(255, c.g + 25); c.b = (unsigned char)fminf(255, c.b + 25); }
     DrawRectangleRec(b, c);
     DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
-    text_draw(upd_state == UPD_CHECKING ? "Checking" : "Update", (Vector2){ b.x + (b.width - text_w(upd_state == UPD_CHECKING ? "Checking" : "Update", 18))/2, b.y + 5 }, 18, BLACK);
+    text_draw(UPD_LABEL, (Vector2){ b.x + (b.width - text_w(UPD_LABEL, 18))/2, b.y + 5 }, 18, BLACK);
     if (hover) {
         char t[260]; float tw, tx;
         upd_text(t, sizeof t);
