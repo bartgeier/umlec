@@ -35,8 +35,33 @@ On Linux you need the development packages for X11 and OpenGL:
 
 `third_party/` and `amalgam/` are not in git. The commands that fetch them are in `./build.sh help`.
 
-**Only Linux (X11 / Xwayland) has been tested.** Windows (MinGW) and macOS builds are prepared but untried.
-A Windows build cross-compiled on Linux was started once in a Windows 11 VM; see [WINDOWS-TEST.md](WINDOWS-TEST.md).
+**Only Linux (X11 / Xwayland) is tested regularly.** macOS is untried. A Windows build, cross-compiled on Linux, was started once
+in a Windows 11 virtual machine (details in [WINDOWS-TEST.md](WINDOWS-TEST.md)); its keyboard, mouse and file handling are not checked yet.
+
+## Windows
+
+Cross-compile on Linux with `mingw-w64`:
+
+```
+x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static dist/umlec.c -o umlec.exe -lgdi32 -lwinmm -lopengl32
+```
+
+Add `-mwindows` for a program without a console window.
+
+**On a normal PC** with a graphics driver (Nvidia, AMD, Intel), just run `umlec.exe`. umlec needs OpenGL 3.3, which these drivers provide.
+No other files and no settings are needed.
+
+**In a virtual machine, or in a Remote Desktop session,** Windows often offers only OpenGL 1.1, and umlec then says so and stops.
+Put Mesa's software OpenGL next to `umlec.exe`: take `opengl32.dll` and `libgallium_wgl.dll` from the `x64` folder of a release of
+[mesa-dist-win](https://github.com/pal1000/mesa-dist-win/releases), and start umlec with the environment variable `GALLIUM_DRIVER=llvmpipe`:
+
+```
+set GALLIUM_DRIVER=llvmpipe
+umlec.exe --line-width 1 diagram.uxf
+```
+
+(`--line-width 1` is optional; thinner lines look better on the low resolution of a virtual machine.) The two DLLs are about 60 MB and
+do not belong in this repository.
 
 ## Use
 
