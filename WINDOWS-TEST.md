@@ -21,7 +21,8 @@ x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static dist/umlec.c -o ~/Windows/mesa-
 
 `dist/umlec.c` is the single-file version. Regenerate it first with `./build.sh single`
 if the sources changed. `-static` makes the exe independent of the mingw DLLs (it only needs the system DLLs of Windows 10/11).
-Add `-mwindows` to get no console window; leave it out while testing, so that messages are visible.
+`-mwindows` builds a program without a console window (used for `umlec.exe`). Without it, the program opens a terminal and
+its messages are visible: that copy is kept as `umlec-console.exe` for debugging.
 
 ## 2. The shared folder
 
@@ -68,7 +69,7 @@ $env:GALLIUM_DRIVER = "llvmpipe"
 - Windows needs `.\` in front of programs in the current folder.
 
 **Double-click:** `umlec.exe` itself does not start by double-click, because `GALLIUM_DRIVER` is only set in the PowerShell
-window. Use `umlec.bat` in the same folder: it sets the variable and starts `umlec.exe --line-width 1`. A `.uxf` file can be
+window. Use `umlec.bat` in the same folder: it sets the variable and starts `umlec.exe --line-width 1` (it waits for the program and stops with a pause if the program fails). A `.uxf` file can be
 dropped onto it. (Or set the variable once for good: `setx GALLIUM_DRIVER llvmpipe`, then start a new session.)
 
 ## Troubleshooting
