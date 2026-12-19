@@ -16,9 +16,9 @@ umlec build script
 
 Examples
   ./build.sh app && ./umlec                    build and start the program
-  ./build.sh app && ./umlec diagrams.uxf       ... and open a diagram
-  ./umlec --trace trace.log diagrams.uxf       record what the program does ("--trace -" prints it)
-  ./umlec --line-width 1 diagrams.uxf          line width on screen (1..6, default 2; exports stay as they are)
+  ./build.sh app && ./umlec examples/diagrams.uxf       ... and open a diagram
+  ./umlec --trace trace.log examples/diagrams.uxf       record what the program does ("--trace -" prints it)
+  ./umlec --line-width 1 examples/diagrams.uxf          line width on screen (1..6, default 2; exports stay as they are)
   ./build.sh test --list-tests                 names of all unit tests
   ./build.sh test --filter=undo.*              only the undo tests
   CC=clang ./build.sh app                      another compiler

@@ -18,7 +18,7 @@ It is **not** made by the UMLet authors.
 ```
 cd dist
 ./build.sh              # builds ./umlec next to the script
-./umlec ../diagrams.uxf
+./umlec ../examples/diagrams.uxf
 ```
 
 On Linux you need the development packages for X11 and OpenGL:
@@ -30,7 +30,7 @@ On Linux you need the development packages for X11 and OpenGL:
 
 ```
 ./build.sh app          # builds ./umlec
-./umlec diagrams.uxf
+./umlec examples/diagrams.uxf
 ```
 
 `third_party/` and `amalgam/` are not in git. The commands that fetch them are in `./build.sh help`.

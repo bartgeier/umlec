@@ -48,7 +48,7 @@ After an intended drawing change, look at `build/release/*-diff.png` (changed pi
 
 ## Tracing
 
-    ./umlec --trace trace.log diagrams.uxf        # or --trace -   to print it
+    ./umlec --trace trace.log examples/diagrams.uxf        # or --trace -   to print it
 
 One line per decision: `<seconds> <event> key=value ...`. Off unless asked for. It contains file paths and pieces of diagram text.
 
