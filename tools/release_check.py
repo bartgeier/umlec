@@ -87,7 +87,7 @@ def build_with(cc):
         o = os.path.join(OUT, cc)
         os.makedirs(o, exist_ok=True)
         must([cc, "-std=gnu99", "-O2", "-w", "-c", "amalgam/raylib_amalgam.c", "-o", o + "/raylib.o"], log)
-        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "umlec.c", o + "/raylib.o", "-o", o + "/umlec"] + LIBS, log, no_warnings=True)
+        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "src/main_umlec.c", o + "/raylib.o", "-o", o + "/umlec"] + LIBS, log, no_warnings=True)
         must([cc, "-std=gnu99", "-O1", "-g", "-Wall", "-Wextra", "tests/tests.c", o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log, no_warnings=True)
     return fn
 

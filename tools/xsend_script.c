@@ -21,7 +21,7 @@
  *                                with no picture on the clipboard FILE is not made; stderr says what the targets were
  *   close                        send WM_DELETE_WINDOW
  * After the last line the program is stopped with SIGTERM (it saves --exit-save and exits); stderr says whether it had exited by itself.
- * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in umlec.c. */
+ * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in src/main_umlec.c. */
 #define _GNU_SOURCE
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -123,7 +123,7 @@ static void key(const char *name, int ctrl, int shift)
 static int expr(const char *t)           /* cx, cy, W, H with +N / -N; or a plain number */
 {
     int base = 0; const char *p = t;
-    if (!strncmp(p, "ed1", 3)) {                        /* middle of the first line of the property editor (see ed_rect() in umlec.c) */
+    if (!strncmp(p, "ed1", 3)) {                        /* middle of the first line of the property editor (see ed_rect() in src/main_umlec.c) */
         int ph = H/2 < 150 ? 150 : (H/2 > 420 ? 420 : H/2); base = 72 + ph + 36 + 14; p += 3; }
     else if (!strncmp(p, "cx", 2)) { base = W/2; p += 2; } else if (!strncmp(p, "cy", 2)) { base = H/2; p += 2; }
     else if (p[0] == 'W') { base = W; p++; } else if (p[0] == 'H') { base = H; p++; }

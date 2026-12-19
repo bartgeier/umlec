@@ -79,6 +79,6 @@ if [ "$1" = "test" ]; then
   exec ./tests/run_tests "$@"
 fi
 $CC -std=gnu99 -O2 -w -c amalgam/raylib_amalgam.c -o build_raylib.o
-$CC -std=c99 -O2 -Wall -Wextra -pedantic umlec.c build_raylib.o -o umlec $LIBS
+$CC -std=c99 -O2 -Wall -Wextra -pedantic src/main_umlec.c build_raylib.o -o umlec $LIBS
 $CC -std=c99 -O2 -w demo/hello.c build_raylib.o -o hello $LIBS
 echo "built ./umlec and ./hello"

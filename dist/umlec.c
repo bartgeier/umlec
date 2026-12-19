@@ -1939,7 +1939,8 @@ RLAPI void DetachAudioMixedProcessor(AudioCallback processor); // Detach audio s
 
 
 /* ======================= umlec application (with raygui and the embedded font) ======================= */
-/* umlec.c -- umlec: a small native UMLet-style UML editor.
+/* main_umlec.c -- umlec: a small native UMLet-style UML editor.
+ * (The single-file distribution dist/umlec.c is GENERATED from this file by tools/make_single.py; never edit that one.)
  * C99, raylib (amalgamated) + raygui.  See DESIGN.md.
  *
  * Reads/writes UMLet .uxf files (element ids, coordinates, panel_attributes,

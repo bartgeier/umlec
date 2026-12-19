@@ -33,6 +33,8 @@ On Linux you need the development packages for X11 and OpenGL:
 ./umlec examples/diagrams.uxf
 ```
 
+**Where things are:** `src/main_umlec.c` is the source; `dist/umlec.c` is the same program as ONE generated file (do not edit it; `tools/make_single.py` makes it); `./umlec` is the built program. `tests/` has the unit tests and reference pictures, `tools/` the generators and test helpers, `examples/` sample diagrams.
+
 `third_party/` and `amalgam/` are not in git. The commands that fetch them are in `./build.sh help`.
 
 **Only Linux (X11 / Xwayland) is tested regularly.** macOS is untried. A Windows build, cross-compiled on Linux, was started once

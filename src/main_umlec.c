@@ -1,4 +1,5 @@
-/* umlec.c -- umlec: a small native UMLet-style UML editor.
+/* main_umlec.c -- umlec: a small native UMLet-style UML editor.
+ * (The single-file distribution dist/umlec.c is GENERATED from this file by tools/make_single.py; never edit that one.)
  * C99, raylib (amalgamated) + raygui.  See DESIGN.md.
  *
  * Reads/writes UMLet .uxf files (element ids, coordinates, panel_attributes,
@@ -7,14 +8,14 @@
  *
  * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates]
  */
-#include "amalgam/raylib_amalgam.h"
+#include "../amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
 #if defined(__GNUC__)                  /* raygui is third-party code: keep its unused-parameter / unused-function warnings out of our -Wall -Wextra build */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
-#include "amalgam/raygui.h"
+#include "../amalgam/raygui.h"
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif

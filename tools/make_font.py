@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Subset + rename the Liberation fonts (Sans, Serif, Mono) and emit them as C arrays (font_data.h).
 
-Usage: make_font.py <LiberationSans-Regular.ttf> <out font_data.h> [out subset.ttf]
+Usage: make_font.py <LiberationSans-Regular.ttf> <out font_data.h> [out subset.ttf]     (out: src/font_data.h)
        All other styles and the Serif and Mono families are taken from the same folder (LiberationSerif-Bold.ttf, ...).
 Needs: pip install fonttools
 

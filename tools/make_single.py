@@ -3,14 +3,14 @@
 
 Usage: make_single.py [out.c]            (run from anywhere; paths are relative to the project root)
 
-Inputs (all in the project): umlec.c, font_data.h, amalgam/raylib_amalgam.{h,c}, amalgam/raygui.h,
+Inputs (all in the project): src/main_umlec.c, src/font_data.h, amalgam/raylib_amalgam.{h,c}, amalgam/raygui.h,
 third_party/*/LICENSE, assets/LICENSE-LiberationSans-OFL.txt.
 
 Layout of the result:
   1. build instructions + third-party licence notices (comment)
   2. feature-test macro for POSIX/GNU declarations (must precede every system header)
   3. raylib public header
-  4. the application (umlec.c) with raygui and the embedded font inlined where it #includes them
+  4. the application (src/main_umlec.c) with raygui and the embedded font inlined where it #includes them
   5. the raylib implementation (rcore, rshapes, rtextures, rtext, rlgl, RGFW, stb_*) LAST, so none of its macros
      or helpers can leak into the application code
 """
@@ -38,17 +38,17 @@ def main():
     hdr = rd("amalgam", "raylib_amalgam.h")
     impl = rd("amalgam", "raylib_amalgam.c")
     gui = rd("amalgam", "raygui.h")
-    font = rd("font_data.h")
-    app = rd("umlec.c")
+    font = rd("src", "font_data.h")
+    app = rd("src", "main_umlec.c")
 
     # the implementation includes the public header at the top: it is already above
     impl = must_replace(impl, '#include "raylib_amalgam.h"\n', "/* (raylib public header: see above) */\n", "raylib_amalgam.h include in the implementation")
     # raygui includes raylib's header: same
     gui = must_replace(gui, '#include "raylib_amalgam.h"', "/* (raylib public header: see above) */", "raylib include in raygui")
     # the application
-    app = must_replace(app, '#include "amalgam/raylib_amalgam.h"\n', "/* (raylib public header: see above) */\n", "raylib include in umlec.c")
-    app = must_replace(app, '#include "amalgam/raygui.h"\n', gui + "\n", "raygui include in umlec.c")
-    app = must_replace(app, '#include "font_data.h"', font, "font include in umlec.c")
+    app = must_replace(app, '#include "../amalgam/raylib_amalgam.h"\n', "/* (raylib public header: see above) */\n", "raylib include in main_umlec.c")
+    app = must_replace(app, '#include "../amalgam/raygui.h"\n', gui + "\n", "raygui include in main_umlec.c")
+    app = must_replace(app, '#include "font_data.h"', font, "font include in main_umlec.c")
 
     notices = []
     for title, path in (("raylib", ("third_party", "raylib-src", "LICENSE")),

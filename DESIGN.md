@@ -17,7 +17,7 @@ for a simple diagram editor. The target is a small native binary for Linux
 | D1 | Language: **C99** for all application code | raylib and raygui are C99; widest compiler support (gcc, clang, tcc, MSVC 2013+). |
 | D2 | GUI/rendering: **raylib** + **raygui** | Built-in 2D drawing, text, Camera2D, input, PNG export. Much faster to build than a sokol + stb stack. |
 | D3 | **Amalgamate raylib first** into `raylib_amalgam.c/.h`, using the **RGFW** backend (pending test build) | Close to "one file, any OS". Drops `raudio` and `rmodels`. RGFW avoids the Objective-C requirement of GLFW on macOS. |
-| D4 | Application code in a single `umlec.c` that `#include`s the amalgam | Build stays `cc umlec.c -o umlec <system libs>`. |
+| D4 | Application code in a single source file, `src/main_umlec.c` (`umlec.c` until 2026-12-19), that `#include`s the amalgam | Build stays one `cc` command (`./build.sh app`; the single file `dist/umlec.c` builds with `cc umlec.c -o umlec <system libs>`). |
 | D5 | Native file format: UMLet `.uxf` (XML) | Compatibility with existing UMLet diagrams. |
 | D6 | MVP first, parity is a non-goal | Full UMLet markup, custom Java elements and PDF export are out of scope. |
 
@@ -106,7 +106,7 @@ thousands of elements. Design consequences:
 
 ### 5.2 MVP status (2026-11-22)
 
-`umlec.c` (~1000 lines, C99, `-Wall -Wextra -pedantic` clean) implements:
+`src/main_umlec.c` (~1000 lines when this was written, C99, `-Wall -Wextra -pedantic` clean) implements:
 - `.uxf` load/save with UMLet's zoom-level rescaling; ids and unknown elements preserved.
   Verified by round-trip on all 40 `.uxf` files in the UMLet repo (ids, coordinates, text,
   relation points identical; second save is byte-stable).
@@ -403,12 +403,12 @@ Known gaps / next steps:
 - Culling is a linear scan (cost grows with total element count even if few are visible);
   add the spatial grid when needed. Hit-testing is also linear (only on click).
 - Markup keys such as `m1/m2/r1/r2` (relation labels) are ignored.
-- Only Linux/X11 verified. `umlec.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
+- Only Linux/X11 verified. `src/main_umlec.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
 
 ## 6. Architecture (sketch)
 
 ```
-umlec.c
+src/main_umlec.c
   #include "raylib_amalgam.h"   (+ raygui)
   model     : Element[], Relation[], undo stack
   markup    : text -> layout/draw commands
@@ -425,7 +425,7 @@ raygui text boxes are basic, so the multi-line properties editor is hand-written
 2. ~~Write the amalgamation script; produce `raylib_amalgam.c/.h`.~~ Done.
 3. ~~Test-build a demo window on Linux.~~ Done.
 4. ~~Add raygui.~~ Done (in the demo).
-5. ~~Implement `umlec.c` MVP.~~ Done (see 5.2).
+5. ~~Implement `src/main_umlec.c` MVP.~~ Done (see 5.2).
 6. ~~Add `build.sh`~~ Done (Linux verified; macOS/Windows branches untested).
 7. ~~Sample `.uxf` files~~ Done: `tools/gen_bench.py`, plus UMLet's own palettes (in `third_party/`, GPL, test use only).
 
@@ -605,10 +605,10 @@ Still untested on Windows and macOS.
 
 ## 19. Unit tests in tests/ with utest.h (2026-11-29)
 
-The tests left `umlec.c`: the single `selftest()` function and `--selftest` are gone. `./build.sh test [single] [--filter=...]` runs 40 named
+The tests left `src/main_umlec.c`: the single `selftest()` function and `--selftest` are gone. `./build.sh test [single] [--filter=...]` runs 40 named
 tests (see `tests/README.md`). Earlier sections of this document that say "selftest" refer to these tests.
-- Framework utest.h (public domain, commit fc4715d), vendored unchanged. It must be included BEFORE `umlec.c` (it uses names that raylib
-  defines as macros). One translation unit: `tests/tests.c` includes `umlec.c` (main renamed) and `test_*.inc`.
+- Framework utest.h (public domain, commit fc4715d), vendored unchanged. It must be included BEFORE `src/main_umlec.c` (it uses names that raylib
+  defines as macros). One translation unit: `tests/tests.c` includes `src/main_umlec.c` (main renamed) and `test_*.inc`.
 - Migration: the old blocks were sliced by a script into topic files; all 312 old checks are there (the old "temp folder removed" check is
   now `tree_remove()`), and a line comparison found one lost setup call (`palettes_init`), fixed. Each test starts from `reset_world()`.
   Verified: all pass alone, in random orders, under AddressSanitizer + UBSan (including raylib), and 5 deliberate breakages are each caught
@@ -813,7 +813,7 @@ The earlier "positions match" check had only compared 100 % exports, where round
 
 ## 43. The project is called umlec (2026-12-06)
 
-Renamed from cUmlet: the program is `./umlec`, the sources are `umlec.c` and `dist/umlec.c`, the environment variables are
+Renamed from cUmlet: the program is `./umlec`, the source is `src/main_umlec.c` (and, generated from it, `dist/umlec.c`), the environment variables are
 `UMLEC` / `UMLEC_BIN` / `UMLEC_SINGLE`, the window title starts with "umlec". Test helpers find the window by that title.
 Unchanged on purpose: `program="umlet"` in `.uxf` files (UMLet's file format), every mention of the original UMLet, and the
 embedded font family names "cUmlet Sans / Serif / Mono" (the font tools are not installed here; renaming them would need
@@ -909,7 +909,7 @@ heads, `m1= m2= r1= r2=`), text position (`halign=`, `valign=`, `style=wordwrap`
 settings (`fontsize=`, `fontfamily=`). Only keywords umlec really understands are listed (`group=`, `template=`, `autoresize` etc. are
 read but ignored, so they are not offered). ONE click on a line copies its text to the system clipboard (as plain text), shows
 it in the status line and closes the list; then Ctrl+V in the text of an element (a line of its own) pastes it. Lines without
-text to copy are notes (the colour names). The data is the table `KEYWORDS` in umlec.c: add a keyword there when one is implemented.
+text to copy are notes (the colour names). The data is the table `KEYWORDS` in src/main_umlec.c: add a keyword there when one is implemented.
 - While a table is open the wheel no longer scrolls the sheet behind it (`in_canvas` excludes `help_open`).
 - Fix found by the test: the X11 clipboard text was served WITH its terminating NUL byte (RGFW counts it), so other programs could
   paste a stray character; the amalgam patch serves `clipboard_len - 1` bytes.
@@ -941,3 +941,16 @@ result in the status line; red -> open the release page in the browser; green ->
   `update_no_release`, `update_not_connected`, `update_click_starts_check`, against a local fake of the API.
 - Still to do before the button can turn green or red in practice: publish a release (tag `vX.Y.Z`; until then GitHub answers 404 =
   "no release yet"), ideally with GitHub Actions building the binaries.
+
+## 53. Project layout and names (2026-12-19)
+
+The same file name `umlec.c` used to mean two things (the source in the root and the generated single file in `dist/`), next to the
+program `./umlec`. Now every name is unique:
+- `./umlec` the program (build output, not in git); `src/main_umlec.c` + `src/font_data.h` the source (moved with `git mv`, history kept;
+  its includes are `../amalgam/...`); `dist/umlec.c` the GENERATED single file that is handed to others (never edited; its name is kept
+  because it is what people download and build, and what the README, `dist/build.sh`, the Windows notes and a future release use).
+- Cleaned out of the root: `diagram.uxf`, `abc.uxf` and `diagrams.png` (leftovers nothing used), `diagrams.uxf` moved to
+  `examples/diagrams.uxf` (the sample for `--bench`; older notes above that say `diagrams.uxf` mean this file).
+- Folders: `src/` source, `dist/` single file + its build script, `tests/` unit tests and reference pictures, `tools/` generators and
+  test helpers, `examples/` sample diagrams (some saved by the original UMLet for comparison), `assets/` font licences, `demo/` the
+  raylib smoke test, `amalgam/` `third_party/` `build/` `bench/` generated or fetched (not in git).
