@@ -5,7 +5,7 @@
  * additional_attributes).  Written from the file format and observable
  * behaviour only; no UMLet source code is used.
  *
- * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench]
+ * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates]
  */
 #include "amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
@@ -30,6 +30,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef UMLEC_VERSION
+#define UMLEC_VERSION "0.1.0"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
 #define TOOL_H    44            /* toolbar height (px) */
@@ -3789,6 +3792,216 @@ static void help_draw(int W, int H)
         (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (CheckCollisionPointRec(m, ok) || !CheckCollisionPointRec(m, p)))) help_show(false);
 }
 
+/* ------------------------------------------------------------- update check
+ * A button in the toolbar says whether a newer umlec is published on GitHub: green = this is the newest, red = a newer release
+ * exists (a click opens its download page in the browser), gray = not known (not checked yet, still checking, not connected, no
+ * release yet). It only LOOKS: nothing is downloaded or replaced. The check starts when the button is clicked (or with
+ * --check-updates); it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
+ * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). Not on Windows yet. */
+#define UPDATE_API  "https://api.github.com/repos/bartgeier/umlec/releases/latest"
+#define UPDATE_PAGE "https://github.com/bartgeier/umlec/releases/latest"
+typedef enum { UPD_UNKNOWN, UPD_CHECKING, UPD_CURRENT, UPD_AVAILABLE, UPD_OFFLINE, UPD_NO_RELEASE, UPD_UNSUPPORTED } UpdState;
+static UpdState upd_state = UPD_UNKNOWN;
+static char upd_latest[48], upd_why[120];
+static bool upd_user = false;                    /* the check was started by a click: say the result in the status line */
+
+/* "v1.2.3", "1.2", "1.2.3-rc1": up to four numbers (a suffix is ignored); negative when a is older than b */
+static int version_cmp(const char *a, const char *b)
+{
+    int va[4], vb[4], i, k;
+    const char *s[2] = { a, b };
+    int *v[2] = { va, vb };
+    for (k = 0; k < 2; k++) {
+        const char *p = s[k];
+        if (*p == 'v' || *p == 'V') p++;
+        for (i = 0; i < 4; i++) {
+            v[k][i] = 0;
+            if (*p >= '0' && *p <= '9') { v[k][i] = atoi(p); while (*p >= '0' && *p <= '9') p++; if (*p == '.') p++; }
+        }
+    }
+    for (i = 0; i < 4; i++) if (va[i] != vb[i]) return va[i] < vb[i] ? -1 : 1;
+    return 0;
+}
+/* the value of "tag_name" in GitHub's answer */
+static bool json_tag(const char *body, char *out, size_t n)
+{
+    const char *p = strstr(body, "\"tag_name\"");
+    size_t i = 0;
+    if (!p) return false;
+    p += 10;
+    while (*p == ' ' || *p == '\t' || *p == ':') p++;
+    if (*p != '"') return false;
+    for (p++; *p && *p != '"' && i + 1 < n; p++) out[i++] = *p;
+    out[i] = 0;
+    return i > 0 && *p == '"';
+}
+/* curl's output (the body, a newline and the HTTP code from -w) -> the state; *latest is the newest tag if there is one */
+static UpdState upd_classify(const char *out, char *latest, size_t ln, char *why, size_t wn)
+{
+    const char *nl = strrchr(out, '\n');
+    int code = nl ? atoi(nl + 1) : 0;
+    latest[0] = 0; why[0] = 0;
+    if (code == 200) {
+        if (json_tag(out, latest, ln)) return version_cmp(latest, UMLEC_VERSION) > 0 ? UPD_AVAILABLE : UPD_CURRENT;
+        snprintf(why, wn, "GitHub answered without a version number");
+        return UPD_OFFLINE;
+    }
+    if (code == 404) return UPD_NO_RELEASE;
+    if (code == 403 || code == 429) snprintf(why, wn, "GitHub refused the request (too many checks?)");
+    else if (code > 0) snprintf(why, wn, "GitHub answered with error %d", code);
+    else {                                                  /* curl itself failed: its first line says why (or the shell: curl not found) */
+        int i = 0;
+        while (out[i] && out[i] != '\n' && i < (int)wn - 1) { why[i] = out[i]; i++; }
+        why[i] = 0;
+        if (!why[0]) snprintf(why, wn, "no connection to GitHub");
+    }
+    return UPD_OFFLINE;
+}
+static const char *upd_state_name(void)
+{
+    static const char *const N[] = { "unknown", "checking", "current", "available", "offline", "no_release", "unsupported" };
+    return N[upd_state];
+}
+/* one sentence for the tooltip and the status line */
+static void upd_text(char *buf, size_t n)
+{
+    switch (upd_state) {
+    case UPD_UNKNOWN:     snprintf(buf, n, "Not checked yet - click to look for a newer umlec"); break;
+    case UPD_CHECKING:    snprintf(buf, n, "Checking for a newer umlec ..."); break;
+    case UPD_CURRENT:     snprintf(buf, n, "umlec %s is up to date (newest release: %s)", UMLEC_VERSION, upd_latest); break;
+    case UPD_AVAILABLE:   snprintf(buf, n, "Newer version %s available (this is %s) - click to open the download page", upd_latest, UMLEC_VERSION); break;
+    case UPD_OFFLINE:     snprintf(buf, n, "Not connected: %s - click to try again", upd_why); break;
+    case UPD_NO_RELEASE:  snprintf(buf, n, "umlec %s - no release is published on GitHub yet", UMLEC_VERSION); break;
+    default:              snprintf(buf, n, "The update check is not available on this system yet"); break;
+    }
+}
+
+#if !defined(_WIN32)
+#include <pthread.h>
+extern FILE *popen(const char *, const char *);          /* POSIX; strict C99 headers do not declare them */
+extern int pclose(FILE *);
+static pthread_t upd_thread;
+static char upd_out[256*1024];
+static volatile int upd_done = 0;
+static bool upd_url_ok(const char *u)                   /* it goes into a shell command line: only plain characters */
+{
+    for (; *u; u++) if (*u == '\'' || *u == '\\' || *u == '`' || *u == '$' || *u == '\n' || *u == '\r' || *u == '"') return false;
+    return true;
+}
+static void *upd_worker(void *arg)
+{
+    char cmd[700];
+    const char *url = getenv("UMLEC_UPDATE_URL");
+    FILE *p;
+    size_t n = 0, got;
+    (void)arg;
+    if (!url || !*url || !upd_url_ok(url)) url = UPDATE_API;
+    snprintf(cmd, sizeof cmd, "curl -sS -m 10 -A 'umlec/%s' -H 'Accept: application/vnd.github+json' -w '\\n%%{http_code}' '%s' 2>&1", UMLEC_VERSION, url);
+    p = popen(cmd, "r");
+    if (p) {
+        while (n + 1 < sizeof upd_out && (got = fread(upd_out + n, 1, sizeof upd_out - 1 - n, p)) > 0) n += got;
+        pclose(p);
+    }
+    upd_out[n] = 0;
+    __atomic_store_n(&upd_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+#endif
+static void upd_say(void)
+{
+    char t[260];
+    upd_text(t, sizeof t);
+    set_status(t);
+}
+static void upd_start(bool user)
+{
+    upd_user = user;
+#if defined(_WIN32)
+    upd_state = UPD_UNSUPPORTED;
+    if (user) upd_say();
+#else
+    if (upd_state == UPD_CHECKING) return;
+    __atomic_store_n(&upd_done, 0, __ATOMIC_RELEASE);
+    upd_out[0] = 0;
+    if (pthread_create(&upd_thread, NULL, upd_worker, NULL) != 0) {
+        upd_state = UPD_OFFLINE; snprintf(upd_why, sizeof upd_why, "the check could not be started");
+        if (user) upd_say();
+        return;
+    }
+    upd_state = UPD_CHECKING;
+    TRACE("update.start", "user=%d", user ? 1 : 0);
+    if (user) upd_say();
+#endif
+}
+/* every frame: pick up the result of the helper thread */
+static void upd_poll(void)
+{
+#if !defined(_WIN32)
+    if (upd_state == UPD_CHECKING && __atomic_load_n(&upd_done, __ATOMIC_ACQUIRE)) {
+        pthread_join(upd_thread, NULL);
+        upd_state = upd_classify(upd_out, upd_latest, sizeof upd_latest, upd_why, sizeof upd_why);
+        TRACE("update.state", "state=%s latest=%s why=%s", upd_state_name(), tq(upd_latest), tq(upd_why));
+        if (upd_user) upd_say();
+        dirty = true;
+    }
+#endif
+}
+static void upd_open_page(void)
+{
+#if !defined(_WIN32)
+    const char *o = getenv("UMLEC_OPEN_CMD");
+    char cmd[700];
+    if (!o || !*o) {
+#if defined(__APPLE__)
+        o = "open";
+#else
+        o = "xdg-open";
+#endif
+    }
+    snprintf(cmd, sizeof cmd, "%s '%s' >/dev/null 2>&1 &", o, UPDATE_PAGE);
+    TRACE("update.open", "url=%s", tq(UPDATE_PAGE));
+    if (system(cmd) != 0) set_status("could not start the web browser");
+#endif
+}
+static void upd_click(void)
+{
+    char t[260];
+    switch (upd_state) {
+    case UPD_CHECKING: upd_say(); break;
+    case UPD_AVAILABLE:
+        upd_text(t, sizeof t);
+        upd_open_page();
+        snprintf(t, sizeof t, "Version %s is available (this is %s): opening the download page", upd_latest, UMLEC_VERSION);
+        set_status(t);
+        break;
+    case UPD_CURRENT: upd_say(); upd_start(false); break;                 /* say it, and look again quietly */
+    default: upd_start(true); break;
+    }
+}
+/* the button at the right end of the toolbar, and its tooltip */
+static void upd_button(int W, bool live)
+{
+    Rectangle b = { (float)(W - 114), 7, 106, 30 };
+    Vector2 m = GetMousePosition();
+    bool hover = CheckCollisionPointRec(m, b);
+    Color c = upd_state == UPD_CURRENT ? (Color){ 120, 205, 120, 255 } : upd_state == UPD_AVAILABLE ? (Color){ 235, 100, 100, 255 } : (Color){ 200, 200, 200, 255 };
+    if (W < 760) return;
+    if (hover && live) { c.r = (unsigned char)fminf(255, c.r + 25); c.g = (unsigned char)fminf(255, c.g + 25); c.b = (unsigned char)fminf(255, c.b + 25); }
+    DrawRectangleRec(b, c);
+    DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
+    text_draw(upd_state == UPD_CHECKING ? "Checking" : "Update", (Vector2){ b.x + (b.width - text_w(upd_state == UPD_CHECKING ? "Checking" : "Update", 18))/2, b.y + 5 }, 18, BLACK);
+    if (hover) {
+        char t[260]; float tw, tx;
+        upd_text(t, sizeof t);
+        tw = text_w(t, 16) + 20; tx = fminf(b.x + b.width - tw, b.x);
+        if (tx < 4) tx = 4;
+        DrawRectangle((int)tx, (int)(b.y + b.height + 4), (int)tw, 26, (Color){ 255, 255, 225, 255 });
+        DrawRectangleLines((int)tx, (int)(b.y + b.height + 4), (int)tw, 26, (Color){ 110, 110, 110, 255 });
+        text_draw(t, (Vector2){ tx + 10, b.y + b.height + 8 }, 16, BLACK);
+        if (live && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) upd_click();
+    }
+}
+
 /* ------------------------------------------------------- right-click menu */
 
 /* UMLet keeps the layer of an element in a `layer=N` line of its text; the right-click menu raises / lowers it.
@@ -4295,7 +4508,7 @@ int main(int argc, char **argv)
     float export_scale = 1.0f;
     int shot_frame = 4;
     int max_frames = 0, frames = 0, a;
-    bool bench = false;
+    bool bench = false, check_updates = false;
     float bench_zoom = 0, view_x = 0, view_y = 0, view_z = 1;
     bool view_set = false;
     int W, H;
@@ -4351,6 +4564,8 @@ int main(int argc, char **argv)
 #endif
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
+        else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
+        else if (!strcmp(argv[a], "--check-updates")) check_updates = true;
         else if (!strcmp(argv[a], "--zoom") && a + 1 < argc) bench_zoom = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--trace") && a + 1 < argc) {
             const char *tp = argv[++a];
@@ -4375,6 +4590,7 @@ int main(int argc, char **argv)
         return 1;
     }
     SetExitKey(KEY_NULL);
+    if (check_updates) upd_start(false);
     SetTargetFPS(bench ? 0 : 60);
     GuiSetStyle(DEFAULT, TEXT_SIZE, 20);
     GuiSetFont(font_at(20));                       /* raygui widgets use the embedded font too */
@@ -4437,6 +4653,7 @@ int main(int argc, char **argv)
         /* ---- idle: nothing happened for a while -> sleep until an event arrives or something must be redrawn ---- */
         woke_early = false;
         ui_now = GetTime();
+        upd_poll();
         /* Dozing polls a second time, which discards what the poll at the end of the last frame brought: never doze over
          * unread input, or a click that arrived while that frame was being drawn is lost. */
         if (idle_ok && GetTime() - last_activity > IDLE_AFTER && !amalgam_HasUnreadInput()) {
@@ -4848,7 +5065,7 @@ int main(int argc, char **argv)
             dirty = true;
         }
 
-        if (file_menu_open || help_menu_open || help_open || ctx_open || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
+        if (file_menu_open || help_menu_open || help_open || ctx_open || upd_state == UPD_CHECKING || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
         if (dirty || title_dirty || want_export > 0 || drag != DM_NONE || pal_drag >= 0) act = true;
         if (act) { last_activity = GetTime(); shown_fps = GetFPS(); }
         if (dirty) { render_scene(rt, W, H); dirty = false; if (bench) bench_vis += vis_count; }
@@ -4898,6 +5115,7 @@ int main(int argc, char **argv)
             g.x = snap(wm.x - g.w/2); g.y = snap(wm.y - g.h/2); g.sel = false;
             draw_elem(&g);
         }
+        upd_button(W, !modal && !help_open && !file_menu_open && !help_menu_open && !ctx_open && drag == DM_NONE);
         if (GetTime() < status_until && status[0])
             text_draw(status, (Vector2){ 10, (float)(H - 24 - SB_W) }, 18, (Color){ 0, 100, 0, 255 });
         GuiUnlock();

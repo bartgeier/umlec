@@ -914,3 +914,29 @@ text to copy are notes (the colour names). The data is the table `KEYWORDS` in u
 - Fix found by the test: the X11 clipboard text was served WITH its terminating NUL byte (RGFW counts it), so other programs could
   paste a stray character; the amalgam patch serves `clipboard_len - 1` bytes.
 - Tests: scenario `help_keyword_copies` (menu, click the `--` line, read the clipboard through the new helper step `cliptext FILE`).
+
+## 52. Update button, step 1: look only (2026-12-19)
+
+A button "Update" at the right end of the toolbar (hidden in a window narrower than 760 px) tells whether a newer umlec is published
+on GitHub: GREEN = this is the newest release, RED = a newer release exists, GRAY = not known (not checked yet, checking, not
+connected, no release yet, or Windows). A hover tooltip says which, in words; a click does this: gray -> check now and say the
+result in the status line; red -> open the release page in the browser; green -> say so and look again quietly.
+- It only LOOKS. Nothing is downloaded or replaced (steps 2 and 3 of the plan: download with a SHA-256 check next to the program,
+  then a real self-update; see the discussion of the per-system rules: Linux renames over the old file, Windows renames the running
+  exe aside, macOS needs a signature).
+- Privacy: no automatic check. It starts on a click, or with `--check-updates` (at start). A check shows the IP address to GitHub
+  and nothing else is sent (the user agent is `umlec/<version>`).
+- The check: the system's `curl` on a helper thread (`pthread` + `popen`), so the window never waits (10 s limit); the frame loop
+  stays awake while it runs. GitHub's releases API `.../releases/latest` (public repo, no token; 60 anonymous requests per hour per
+  IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
+  than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
+  own first line, or "curl: not found", is shown as the reason).
+- The version is `UMLEC_VERSION` (default "0.1.0"; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+  `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
+- Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
+- Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
+  accept plain characters (they go into a shell command line).
+- Tests: unit tests `update.*` (version order, tag, answer -> state); UI scenarios `update_current`, `update_newer_opens_page`,
+  `update_no_release`, `update_not_connected`, `update_click_starts_check`, against a local fake of the API.
+- Still to do before the button can turn green or red in practice: publish a release (tag `vX.Y.Z`; until then GitHub answers 404 =
+  "no release yet"), ideally with GitHub Actions building the binaries.

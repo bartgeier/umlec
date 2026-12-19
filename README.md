@@ -79,6 +79,8 @@ umlec [file.uxf ...] [--line-width N] [--export out.png [--export-scale S]]
 
 Press **F1** or use **Help** in the toolbar for the table of keyboard shortcuts and mouse actions. **Help > Keywords for elements** lists the lines you can put into the text of an element (`bg=`, `lw=`, `valign=`, `lt=->`, ...); click one to copy it, then paste it with Ctrl+V.
 
+The **Update** button at the right of the toolbar says whether a newer umlec is published on GitHub: green = up to date, red = newer version (a click opens the download page), gray = not known (not checked yet, no connection, no release yet). It checks only when you click it, or with `umlec --check-updates`, and needs `curl` (not on Windows yet). `umlec --version` prints the version.
+
 **File settings:** click an empty spot on the sheet and type into the box on the right, as in UMLet.
 For example:
 

@@ -46,7 +46,7 @@ def settings(path):
     m = re.search(r"<help_text>(.*?)</help_text>", open(path, encoding="utf-8").read(), re.S)
     return m.group(1) if m else ""
 
-def run(name, files, app_args, script, check, timeout=60):
+def run(name, files, app_args, script, check, timeout=60, extra_env=None):
     tmp = os.path.join(SCR, name); shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     for fn, content in files.items():
         os.makedirs(os.path.dirname(os.path.join(tmp, fn)), exist_ok=True)
@@ -56,7 +56,7 @@ def run(name, files, app_args, script, check, timeout=60):
     lines = ["cwd " + tmp, "app --trace " + os.path.join(tmp, "trace.log") + " " + app_args.replace("OUT", out).replace("TMP", tmp), "wait 900"] + script
     open(sc, "w").write("\n".join(lines) + "\n")
     t = time.time()
-    env = dict(os.environ, UMLEC=UMLEC)
+    env = dict(os.environ, UMLEC=UMLEC, **(extra_env or {}))
     r = subprocess.run([HELPER, sc], capture_output=True, text=True, timeout=timeout, env=env, cwd=ROOT)
     took = time.time() - t
     global ENDED
@@ -162,7 +162,47 @@ def keyword_copy():
     os.makedirs(os.path.join(SCR, name), exist_ok=True)
     if os.path.exists(txt): os.remove(txt)
     return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 97", "wait 600", "click 490 170", "wait 400", "cliptext " + txt, "wait 200"], check)
+def fake_github(code, body):
+    """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL)."""
+    import http.server, threading
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body.encode())
+        def log_message(self, *a): pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=False, opens=False):
+    """The update button: the check ends in `state`; `click`: no --check-updates, the check starts with a click on the button;
+    `opens`: the button is clicked when it is red and the download page must be opened (the browser command is replaced by a script)."""
+    import socket
+    body = '{"url":"x","tag_name":"%s","name":"%s"}' % (tag, tag) if code == 200 else '{"message":"Not Found"}'
+    srv = fake_github(code, body) if online else None
+    if online: port = srv.server_address[1]
+    else:
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()         # a port nobody listens on
+    d = os.path.join(SCR, name + "_aux"); os.makedirs(d, exist_ok=True)       # not the scenario folder: run() empties that one
+    opened = os.path.join(d, "opened.txt"); opener = os.path.join(d, "open.sh")
+    if os.path.exists(opened): os.remove(opened)
+    open(opener, "w").write('#!/bin/sh\necho "$1" > "%s"\n' % opened); os.chmod(opener, 0o755)
+    env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % port, "UMLEC_OPEN_CMD": opener}
+    script = ["wait 1500"] if not click else ["click 1222 22", "wait 1500"]
+    if opens: script += ["click 1222 22", "wait 800"]
+    def check(tmp, out, took):
+        ok = happened(tmp, "update.state", "state=" + state) and (not click or happened(tmp, "update.start", "user=1"))
+        if opens: ok = ok and happened(tmp, "update.open") and os.path.exists(opened) and open(opened).read().strip() == "https://github.com/bartgeier/umlec/releases/latest"
+        elif state != "unknown": ok = ok and not happened(tmp, "update.open")
+        return ok, "trace: %s" % [l for l in trace(tmp) if "update" in l or "status" in l][-4:]
+    try: return run(name, {}, ("" if click else "--check-updates ") + FR, script, check, extra_env=env)
+    finally:
+        if srv: srv.shutdown()
 scenarios = {
+ "update_current": lambda: update_scenario("update_current", "current"),
+ "update_newer_opens_page": lambda: update_scenario("update_newer_opens_page", "available", tag="v9.9.9", opens=True),
+ "update_no_release": lambda: update_scenario("update_no_release", "no_release", code=404),
+ "update_not_connected": lambda: update_scenario("update_not_connected", "offline", online=False),
+ "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True),
  "help_keyword_copies": keyword_copy,
  "copy_puts_picture_on_clipboard": clip_picture,
  "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
