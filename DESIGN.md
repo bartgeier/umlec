@@ -868,3 +868,19 @@ created and crashed in its shader loader. `InitWindow()` is now patched (`tools/
 warning, clears `CORE.Window.ready` and returns; `main()` then shows a message (stderr, and a message box on Windows, where a program
 without a console prints nothing) and exits with 1. Scenario `no_opengl_says_so` forces Mesa to offer 3.0. The cross-compiled
 `umlec.exe` was started in the VM with Mesa's DLLs and `GALLIUM_DRIVER=llvmpipe`; see `WINDOWS-TEST.md`.
+
+## 49. Ctrl+C also copies a picture (2026-12-19)
+
+Like UMLet, Ctrl+C / Ctrl+X put a PICTURE of the selected elements on the system clipboard, to paste into Word, LibreOffice, mails
+and chats. (UMLet's own paste ignores the system clipboard and uses an internal list, so elements still cannot be pasted between
+UMLet and umlec; the picture is for other programs.)
+- The picture: only the selected elements, cropped with the export margin, opaque white, 2x ("@2x" quality), PNG with a `pHYs` chunk
+  of 192 dpi so that Word/LibreOffice place it at its natural size and use the extra pixels for sharpness. `render_png()` is the
+  old `export_png()` split in two (it can render only the selection); `export_png()` and the file export are unchanged.
+- The `.uxf` text stays on the clipboard as before (copy between two umlec windows); the picture is added next to it as target
+  `image/png`.
+- X11 (the only tested system): `tools/amalgamate.py` patches RGFW's selection handler to list and serve `image/png`
+  (`amalgam_SetClipboardPNG()`, called after `SetClipboardText()`, which clears an older picture). A picture larger than one X request
+  (about 16 MB) is not offered (no INCR transfer). Wayland-native and macOS: no picture yet. Windows: not yet (needs CF_DIB/PNG).
+- Test: scenario `copy_puts_picture_on_clipboard`; the helper's new step `clip FILE` asks the clipboard for `image/png` like a word
+  processor would, and the test checks size, 192 dpi and that it is opaque.

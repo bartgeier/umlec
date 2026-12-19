@@ -125,7 +125,34 @@ def no_opengl(name):
     ok = r.returncode == 1 and "OpenGL 3.3" in r.stderr
     print("%-26s %s" % (name, "ok" if ok else "FAIL  -> exit %d, stderr: %s" % (r.returncode, r.stderr.strip()[:200])))
     return ok
+def png_info(path):
+    """(width, height, pixels per metre or None, alpha-free?) of a PNG file, read from its chunks; None if it is no PNG."""
+    import struct
+    try: d = open(path, "rb").read()
+    except OSError: return None
+    if d[:8] != b"\x89PNG\r\n\x1a\n": return None
+    w, h, depth, ctype = struct.unpack(">IIBB", d[16:26]); ppm = None; i = 8
+    while i + 8 <= len(d):
+        n, kind = struct.unpack(">I4s", d[i:i+8])
+        if kind == b"pHYs": ppm = struct.unpack(">II", d[i+8:i+16])[0]
+        i += 12 + n
+    return w, h, ppm, ctype in (0, 2)
+def clip_picture():
+    """Ctrl+A, Ctrl+C: besides the .uxf text a PNG of the selection (2x, 192 dpi) must be on the clipboard, readable by another program."""
+    import math
+    name = "copy_puts_picture_on_clipboard"
+    png = os.path.join(SCR, name, "clip.png")
+    def check(tmp, out, took):
+        info = png_info(png)
+        if not info: return False, "no PNG got from the clipboard"
+        w, h, ppm, opaque = info
+        dpi = ppm * 0.0254 if ppm else 0
+        return (w > 40 and h > 20 and abs(dpi - 192) < 1 and opaque), "size %dx%d, dpi %.1f, opaque %s" % (w, h, dpi, opaque)
+    os.makedirs(os.path.join(SCR, name), exist_ok=True)
+    if os.path.exists(png): os.remove(png)
+    return run(name, {"a.uxf": doc("One", "Two")}, "TMP/a.uxf " + FR, ["key a ctrl", "key c ctrl", "wait 600", "clip " + png, "wait 200"], check)
 scenarios = {
+ "copy_puts_picture_on_clipboard": clip_picture,
  "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
  "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],

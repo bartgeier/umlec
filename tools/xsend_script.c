@@ -16,6 +16,8 @@
  *   dlg KIND [N]                 click in the Open/Save dialog: row N, path, up, name, ok, cancel   (dbl KIND N = double click)
  *   msg KIND                     click a prompt button: first, second, cancel
  *   menu N                       click File, then menu item N
+ *   clip FILE                    ask the X clipboard for the picture (target image/png), like a word processor, and save it to FILE;
+ *                                with no picture on the clipboard FILE is not made; stderr says what the targets were
  *   close                        send WM_DELETE_WINDOW
  * After the last line the program is stopped with SIGTERM (it saves --exit-save and exits); stderr says whether it had exited by itself.
  * The dialog geometry below mirrors dlg_draw()/msg_draw()/menu_draw() in umlec.c. */
@@ -33,6 +35,32 @@
 #include <sys/wait.h>
 
 static Display *d; static Window w; static int W, H;
+
+/* Ask the CLIPBOARD owner for target `want` (a mime name), wait up to 2 s; the data is returned in *len (NULL: refused / nothing). */
+static unsigned char *clip_request(const char *want, unsigned long *len)
+{
+    Atom sel = XInternAtom(d, "CLIPBOARD", False), tgt = XInternAtom(d, want, False), prop = XInternAtom(d, "UMLEC_TEST_CLIP", False);
+    Window me = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
+    unsigned char *data = NULL; int i;
+    *len = 0;
+    XConvertSelection(d, sel, tgt, prop, me, CurrentTime); XFlush(d);
+    for (i = 0; i < 200; i++) {
+        XEvent e;
+        while (XCheckTypedWindowEvent(d, me, SelectionNotify, &e)) {
+            Atom type; int fmt; unsigned long n, after;
+            if (e.xselection.property == None) { XDestroyWindow(d, me); return NULL; }
+            if (XGetWindowProperty(d, me, prop, 0, 1L << 26, True, AnyPropertyType, &type, &fmt, &n, &after, &data) == Success && data) {
+                unsigned long bytes = n * (unsigned long)(fmt/8);
+                unsigned char *copy = malloc(bytes ? bytes : 1);
+                if (copy) memcpy(copy, data, bytes);
+                XFree(data); XDestroyWindow(d, me); *len = bytes; return copy;
+            }
+            XDestroyWindow(d, me); return NULL;
+        }
+        usleep(10000);
+    }
+    XDestroyWindow(d, me); return NULL;
+}
 
 /* The program may quit on a key or button PRESS (answering "Save changes?"), so the window can be gone before the release is sent.
  * That is not an error of the test. A program that crashed is still reported: its exit status is checked at the end. */
@@ -221,6 +249,11 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(cmd, "menu")) {
             a1 = strtok(NULL, " \r\n"); sync_size(); click(8 + 29, 22, 1); usleep(250000); click(150, 44 + 4 + atoi(a1)*30 + 15, 1);
+        }
+        else if (!strcmp(cmd, "clip")) {
+            char *file = strtok(NULL, "\r\n"); unsigned long n = 0; unsigned char *png = clip_request("image/png", &n);
+            if (!png) fprintf(stderr, "helper: clip: no image/png on the clipboard\n");
+            else { FILE *f = fopen(file, "wb"); if (f) { fwrite(png, 1, n, f); fclose(f); } fprintf(stderr, "helper: clip: image/png, %lu bytes\n", n); free(png); }
         }
         else if (!strcmp(cmd, "close")) {
             XEvent e; memset(&e, 0, sizeof e);

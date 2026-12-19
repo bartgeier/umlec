@@ -1654,27 +1654,30 @@ static void export_path(char *out, size_t n, float scale)
     snprintf(out, n, "%.*s%s.png", (int)base, src, scale > 1.5f ? "@2x" : "");
 }
 
-/* Render the whole diagram (no grid, no selection) at `scale` into a PNG.  The scale is reduced if the
- * image would exceed the GPU texture / memory limits; the scale actually used is returned. */
-static bool export_png(const char *path, float scale, int *out_w, int *out_h, float *used)
+/* Render the diagram (no grid, no selection marks) at `scale` into an opaque RGB image; `only_sel`: just the selected
+ * elements, cropped to them (the picture on the clipboard). The scale is reduced if the image would exceed the GPU
+ * texture / memory limits; the scale actually used is returned. The caller unloads the image. */
+static bool render_png(Image *out, bool only_sel, float scale, int *out_w, int *out_h, float *used)
 {
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, w, h;
     int i, pw, ph;
     unsigned char *sv;
     RenderTexture2D t;
     Image img;
-    bool ok;
     float save_x = cam.x, save_y = cam.y, save_z = cam.zoom;
     if (!nE) return false;
     for (i = 0; i < nE; i++) {
-        Rectangle b = elem_extent(&E[i]);
+        Rectangle b;
+        if (only_sel && !E[i].sel) continue;
+        b = elem_extent(&E[i]);
         if (b.x < x0) x0 = b.x;
         if (b.y < y0) y0 = b.y;
         if (b.x + b.width > x1) x1 = b.x + b.width;
         if (b.y + b.height > y1) y1 = b.y + b.height;
     }
+    if (x1 < x0) return false;                                 /* nothing selected */
     w = x1 - x0 + 2*EXPORT_MARGIN; h = y1 - y0 + 2*EXPORT_MARGIN;
-    if (export_rect_on) { x0 = export_rect.x + EXPORT_MARGIN; y0 = export_rect.y + EXPORT_MARGIN; w = export_rect.width; h = export_rect.height; }
+    if (export_rect_on && !only_sel) { x0 = export_rect.x + EXPORT_MARGIN; y0 = export_rect.y + EXPORT_MARGIN; w = export_rect.width; h = export_rect.height; }
     scale = fminf(scale, EXPORT_MAX_SIDE/fmaxf(w, h));
     if (w*h*scale*scale > EXPORT_MAX_PIXELS) scale = sqrtf(EXPORT_MAX_PIXELS/(w*h));
     pw = (int)ceilf(w*scale); ph = (int)ceilf(h*scale);
@@ -1690,7 +1693,7 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     BeginTextureMode(t);
     ClearBackground(WHITE);
     ensure_order();
-    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; ensure(e); draw_elem(e); }          /* same stacking as on screen */
+    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; if (only_sel && !sv[ord[i]]) continue; ensure(e); draw_elem(e); }   /* same stacking as on screen */
     EndTextureMode();
     use_screen_lines();
     for (i = 0; i < nE; i++) E[i].sel = sv[i] != 0;
@@ -1700,13 +1703,66 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     img = LoadImageFromTexture(t.texture);
     ImageFlipVertical(&img);
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);       /* opaque, like UMLet's export: see the screen copy above */
-    ok = ExportImage(img, path);
-    UnloadImage(img);
     UnloadRenderTexture(t);
+    *out = img;
     if (out_w) *out_w = pw;
     if (out_h) *out_h = ph;
     if (used) *used = scale;
+    return true;
+}
+
+/* Render the whole diagram (no grid, no selection) at `scale` into a PNG file. */
+static bool export_png(const char *path, float scale, int *out_w, int *out_h, float *used)
+{
+    Image img;
+    bool ok;
+    if (!render_png(&img, false, scale, out_w, out_h, used)) return false;
+    ok = ExportImage(img, path);
+    UnloadImage(img);
     return ok;
+}
+
+/* The same PNG with a pHYs chunk (pixels per metre) behind the header, so that word processors place a 2x picture at its natural size. */
+static unsigned png_crc(const unsigned char *p, size_t n)
+{
+    unsigned c = 0xFFFFFFFFu;
+    size_t i; int k;
+    for (i = 0; i < n; i++) { c ^= p[i]; for (k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); }
+    return ~c;
+}
+static unsigned char *png_with_dpi(const unsigned char *png, int size, double dpi, int *out_size)
+{
+    unsigned char *o, chunk[21];
+    unsigned ppm = (unsigned)(dpi/0.0254 + 0.5), crc;
+    int at = 8 + 25;                                                    /* signature + IHDR chunk (12 + 13) */
+    if (size < at || memcmp(png, "\x89PNG\r\n\x1a\n", 8) != 0) return NULL;
+    memcpy(chunk, "\0\0\0\x09pHYs", 8);
+    chunk[8] = (unsigned char)(ppm >> 24); chunk[9] = (unsigned char)(ppm >> 16); chunk[10] = (unsigned char)(ppm >> 8); chunk[11] = (unsigned char)ppm;
+    memcpy(chunk + 12, chunk + 8, 4); chunk[16] = 1;                    /* the same both ways; unit: metre */
+    crc = png_crc(chunk + 4, 13);
+    chunk[17] = (unsigned char)(crc >> 24); chunk[18] = (unsigned char)(crc >> 16); chunk[19] = (unsigned char)(crc >> 8); chunk[20] = (unsigned char)crc;
+    o = xrealloc(NULL, (size_t)size + 21);
+    memcpy(o, png, (size_t)at); memcpy(o + at, chunk, 21); memcpy(o + at + 21, png + at, (size_t)(size - at));
+    *out_size = size + 21;
+    return o;
+}
+
+/* Ctrl+C also puts a picture of the selection on the clipboard (2x, marked 192 dpi), like UMLet, to paste into documents. */
+#define CLIP_PICTURE_SCALE 2.0f
+extern void amalgam_SetClipboardPNG(const unsigned char *png, int size);
+static void clip_copy_picture(void)
+{
+    Image img;
+    int w = 0, h = 0, sz = 0, sz2 = 0;
+    float used = CLIP_PICTURE_SCALE;
+    unsigned char *png, *marked;
+    if (!IsWindowReady() || !render_png(&img, true, CLIP_PICTURE_SCALE, &w, &h, &used)) return;
+    png = ExportImageToMemory(img, ".png", &sz);
+    UnloadImage(img);
+    if (!png) return;
+    marked = png_with_dpi(png, sz, 96.0*used, &sz2);
+    if (marked) { amalgam_SetClipboardPNG(marked, sz2); TRACE("clipboard.picture", "size=%dx%d bytes=%d scale=%.2f", w, h, sz2, used); free(marked); }
+    MemFree(png);
 }
 
 static void do_export(float scale)
@@ -2427,6 +2483,7 @@ static void clip_copy_ui(void)
     int n = clip_store();
     if (!n) return;
     SetClipboardText(clip_buf);
+    clip_copy_picture();
     TRACE("clipboard.copy", "elements=%d", n);
     snprintf(msg, sizeof msg, "copied %d element%s", n, n == 1 ? "" : "s");
     set_status(msg);

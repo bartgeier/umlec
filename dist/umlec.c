@@ -22134,27 +22134,30 @@ static void export_path(char *out, size_t n, float scale)
     snprintf(out, n, "%.*s%s.png", (int)base, src, scale > 1.5f ? "@2x" : "");
 }
 
-/* Render the whole diagram (no grid, no selection) at `scale` into a PNG.  The scale is reduced if the
- * image would exceed the GPU texture / memory limits; the scale actually used is returned. */
-static bool export_png(const char *path, float scale, int *out_w, int *out_h, float *used)
+/* Render the diagram (no grid, no selection marks) at `scale` into an opaque RGB image; `only_sel`: just the selected
+ * elements, cropped to them (the picture on the clipboard). The scale is reduced if the image would exceed the GPU
+ * texture / memory limits; the scale actually used is returned. The caller unloads the image. */
+static bool render_png(Image *out, bool only_sel, float scale, int *out_w, int *out_h, float *used)
 {
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, w, h;
     int i, pw, ph;
     unsigned char *sv;
     RenderTexture2D t;
     Image img;
-    bool ok;
     float save_x = cam.x, save_y = cam.y, save_z = cam.zoom;
     if (!nE) return false;
     for (i = 0; i < nE; i++) {
-        Rectangle b = elem_extent(&E[i]);
+        Rectangle b;
+        if (only_sel && !E[i].sel) continue;
+        b = elem_extent(&E[i]);
         if (b.x < x0) x0 = b.x;
         if (b.y < y0) y0 = b.y;
         if (b.x + b.width > x1) x1 = b.x + b.width;
         if (b.y + b.height > y1) y1 = b.y + b.height;
     }
+    if (x1 < x0) return false;                                 /* nothing selected */
     w = x1 - x0 + 2*EXPORT_MARGIN; h = y1 - y0 + 2*EXPORT_MARGIN;
-    if (export_rect_on) { x0 = export_rect.x + EXPORT_MARGIN; y0 = export_rect.y + EXPORT_MARGIN; w = export_rect.width; h = export_rect.height; }
+    if (export_rect_on && !only_sel) { x0 = export_rect.x + EXPORT_MARGIN; y0 = export_rect.y + EXPORT_MARGIN; w = export_rect.width; h = export_rect.height; }
     scale = fminf(scale, EXPORT_MAX_SIDE/fmaxf(w, h));
     if (w*h*scale*scale > EXPORT_MAX_PIXELS) scale = sqrtf(EXPORT_MAX_PIXELS/(w*h));
     pw = (int)ceilf(w*scale); ph = (int)ceilf(h*scale);
@@ -22170,7 +22173,7 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     BeginTextureMode(t);
     ClearBackground(WHITE);
     ensure_order();
-    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; ensure(e); draw_elem(e); }          /* same stacking as on screen */
+    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; if (only_sel && !sv[ord[i]]) continue; ensure(e); draw_elem(e); }   /* same stacking as on screen */
     EndTextureMode();
     use_screen_lines();
     for (i = 0; i < nE; i++) E[i].sel = sv[i] != 0;
@@ -22180,13 +22183,66 @@ static bool export_png(const char *path, float scale, int *out_w, int *out_h, fl
     img = LoadImageFromTexture(t.texture);
     ImageFlipVertical(&img);
     ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8);       /* opaque, like UMLet's export: see the screen copy above */
-    ok = ExportImage(img, path);
-    UnloadImage(img);
     UnloadRenderTexture(t);
+    *out = img;
     if (out_w) *out_w = pw;
     if (out_h) *out_h = ph;
     if (used) *used = scale;
+    return true;
+}
+
+/* Render the whole diagram (no grid, no selection) at `scale` into a PNG file. */
+static bool export_png(const char *path, float scale, int *out_w, int *out_h, float *used)
+{
+    Image img;
+    bool ok;
+    if (!render_png(&img, false, scale, out_w, out_h, used)) return false;
+    ok = ExportImage(img, path);
+    UnloadImage(img);
     return ok;
+}
+
+/* The same PNG with a pHYs chunk (pixels per metre) behind the header, so that word processors place a 2x picture at its natural size. */
+static unsigned png_crc(const unsigned char *p, size_t n)
+{
+    unsigned c = 0xFFFFFFFFu;
+    size_t i; int k;
+    for (i = 0; i < n; i++) { c ^= p[i]; for (k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); }
+    return ~c;
+}
+static unsigned char *png_with_dpi(const unsigned char *png, int size, double dpi, int *out_size)
+{
+    unsigned char *o, chunk[21];
+    unsigned ppm = (unsigned)(dpi/0.0254 + 0.5), crc;
+    int at = 8 + 25;                                                    /* signature + IHDR chunk (12 + 13) */
+    if (size < at || memcmp(png, "\x89PNG\r\n\x1a\n", 8) != 0) return NULL;
+    memcpy(chunk, "\0\0\0\x09pHYs", 8);
+    chunk[8] = (unsigned char)(ppm >> 24); chunk[9] = (unsigned char)(ppm >> 16); chunk[10] = (unsigned char)(ppm >> 8); chunk[11] = (unsigned char)ppm;
+    memcpy(chunk + 12, chunk + 8, 4); chunk[16] = 1;                    /* the same both ways; unit: metre */
+    crc = png_crc(chunk + 4, 13);
+    chunk[17] = (unsigned char)(crc >> 24); chunk[18] = (unsigned char)(crc >> 16); chunk[19] = (unsigned char)(crc >> 8); chunk[20] = (unsigned char)crc;
+    o = xrealloc(NULL, (size_t)size + 21);
+    memcpy(o, png, (size_t)at); memcpy(o + at, chunk, 21); memcpy(o + at + 21, png + at, (size_t)(size - at));
+    *out_size = size + 21;
+    return o;
+}
+
+/* Ctrl+C also puts a picture of the selection on the clipboard (2x, marked 192 dpi), like UMLet, to paste into documents. */
+#define CLIP_PICTURE_SCALE 2.0f
+extern void amalgam_SetClipboardPNG(const unsigned char *png, int size);
+static void clip_copy_picture(void)
+{
+    Image img;
+    int w = 0, h = 0, sz = 0, sz2 = 0;
+    float used = CLIP_PICTURE_SCALE;
+    unsigned char *png, *marked;
+    if (!IsWindowReady() || !render_png(&img, true, CLIP_PICTURE_SCALE, &w, &h, &used)) return;
+    png = ExportImageToMemory(img, ".png", &sz);
+    UnloadImage(img);
+    if (!png) return;
+    marked = png_with_dpi(png, sz, 96.0*used, &sz2);
+    if (marked) { amalgam_SetClipboardPNG(marked, sz2); TRACE("clipboard.picture", "size=%dx%d bytes=%d scale=%.2f", w, h, sz2, used); free(marked); }
+    MemFree(png);
 }
 
 static void do_export(float scale)
@@ -22907,6 +22963,7 @@ static void clip_copy_ui(void)
     int n = clip_store();
     if (!n) return;
     SetClipboardText(clip_buf);
+    clip_copy_picture();
     TRACE("clipboard.copy", "elements=%d", n);
     snprintf(msg, sizeof msg, "copied %d element%s", n, n == 1 ? "" : "s");
     set_status(msg);
@@ -60325,6 +60382,11 @@ RGFW_bool RGFW_FUNC(RGFW_getGlobalMouse) (i32* fX, i32* fY) {
 	return RGFW_TRUE;
 }
 
+// [amalgam patch] A picture (PNG) next to the text on the clipboard: offered as the target image/png. Set by amalgam_SetClipboardPNG().
+static unsigned char *amalgam_clip_png = NULL;
+static unsigned long amalgam_clip_png_len = 0;
+static void amalgam_clip_png_clear(void) { if (amalgam_clip_png) free(amalgam_clip_png); amalgam_clip_png = NULL; amalgam_clip_png_len = 0; }
+
 RGFWDEF void RGFW_XHandleClipboardSelection(XEvent* event);
 void RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);
     RGFW_LOAD_ATOM(ATOM_PAIR);
@@ -60340,14 +60402,16 @@ void RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);
     const int formatCount = sizeof(formats) / sizeof(formats[0]);
 
     if (request->target == TARGETS) {
-        Atom targets[4] = {0};
+        Atom targets[5] = {0};
+        unsigned long ntargets = 4;
         targets[0] = TARGETS;
         targets[1] = MULTIPLE;
         targets[2] = UTF8_STRING;
         targets[3] = XA_STRING;
+        if (amalgam_clip_png) targets[ntargets++] = XInternAtom(_RGFW->display, "image/png", False);   // [amalgam patch]
 
         XChangeProperty(_RGFW->display, request->requestor, request->property,
-                        XA_ATOM, 32, PropModeReplace, (u8*) targets, sizeof(targets) / sizeof(Atom));
+                        XA_ATOM, 32, PropModeReplace, (u8*) targets, (int)ntargets);
     }  else if (request->target == MULTIPLE) {
 		Atom* targets = NULL;
 
@@ -60375,6 +60439,10 @@ void RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);
 		XFree(targets);
 	} else if (request->target == SAVE_TARGETS)
         XChangeProperty(_RGFW->display, request->requestor, request->property, 0, 32, PropModeReplace, NULL, 0);
+    else if (amalgam_clip_png && request->target == XInternAtom(_RGFW->display, "image/png", False)) {   // [amalgam patch]
+        XChangeProperty(_RGFW->display, request->requestor, request->property, request->target,
+                        8, PropModeReplace, amalgam_clip_png, (int)amalgam_clip_png_len);
+    }
     else {
         int i;
         for (i = 0;  i < formatCount;  i++) {
@@ -61638,6 +61706,7 @@ void RGFW_FUNC(RGFW_writeClipboard)(const char* text, u32 textLen) {
 	RGFW_LOAD_ATOM(SAVE_TARGETS); RGFW_LOAD_ATOM(CLIPBOARD);
     RGFW_init();
 
+    amalgam_clip_png_clear();   /* [amalgam patch] a new text clipboard has no picture until amalgam_SetClipboardPNG() adds one */
     /* request ownership of the clipboard section and request to convert it, this means its our job to convert it */
 	XSetSelectionOwner(_RGFW->display, CLIPBOARD, _RGFW->helperWindow, CurrentTime);
 	if (XGetSelectionOwner(_RGFW->display, CLIPBOARD) != _RGFW->helperWindow) {
@@ -71772,6 +71841,25 @@ bool amalgam_HasUnreadInput(void)
     if ((CORE.Input.Mouse.currentPosition.x != CORE.Input.Mouse.previousPosition.x) ||
         (CORE.Input.Mouse.currentPosition.y != CORE.Input.Mouse.previousPosition.y)) return true;
     return CORE.Window.resizedLastFrame;
+}
+
+// [amalgam patch] Offer a PNG picture of what was just copied, next to the text (X11: the target image/png of the CLIPBOARD
+// selection). Call it AFTER SetClipboardText(), which clears the picture. Too big for one X request: no picture (no INCR transfer).
+// Other platforms: nothing yet.
+void amalgam_SetClipboardPNG(const unsigned char *png, int size);
+void amalgam_SetClipboardPNG(const unsigned char *png, int size)
+{
+#if defined(RGFW_X11) && !defined(RGFW_WAYLAND)
+    if (!png || size <= 0 || (unsigned long)size + 1024 > (unsigned long)XMaxRequestSize(_RGFW->display)*4UL) return;
+    if (XGetSelectionOwner(_RGFW->display, XInternAtom(_RGFW->display, "CLIPBOARD", False)) != _RGFW->helperWindow) return;
+    amalgam_clip_png_clear();
+    amalgam_clip_png = (unsigned char *)malloc((size_t)size);
+    if (!amalgam_clip_png) return;
+    memcpy(amalgam_clip_png, png, (size_t)size);
+    amalgam_clip_png_len = (unsigned long)size;
+#else
+    (void)png; (void)size;
+#endif
 }
 
 // [amalgam patch] Under XWayland the keyboard focus can stay on ANOTHER X11 window while ours is under the pointer and shown as
