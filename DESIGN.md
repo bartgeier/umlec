@@ -892,5 +892,10 @@ more lines than the box is high are CUT at the border; they do not run out of it
 boxes (states, classes, notes, use cases, generic): `text_sticks_out()` is a cheap pre-check in the layout and only an element whose
 text really sticks out gets a scissor (a scissor flushes the draw batch, so not every element). Palette thumbnails are not
 clipped by the element (the palette has its own scissor; a second one would switch it off). Borders, ellipses and arrows are not
-clipped (see section 46). What umlec does NOT do (yet), as UMLet does with `style=wordwrap`: wrap long lines. `style=` and
-`autoresize` are read but ignored. Test: reference picture `text_cut` (a long state line, a class with more lines than fit, a note).
+clipped (see section 46). `style=wordwrap` (done, same day): the element's long lines are wrapped like UMLet's TextSplitter: whole words while they fit
+(leading blanks stay with the first word, blanks at a break are dropped), a word wider than the line is cut by characters, and
+the usable width is the element's width - 2*5 - the width of an "n" (UMLet keeps one letter free so nothing is hidden). In a use case
+the width is that of the ellipse at the top and bottom of each line. Measured in world units (zoom 1), so the breaks do not
+change with the zoom or between screen and export. Each wrapped line keeps the alignment (`halign=`), `valign=` counts the wrapped
+lines, and nothing is printed below the element (UMLet does the same). Reference picture `text_wrap`. Not done: `style=autoresize`
+and `style=noresize` (read, ignored); the palette states do not carry `style=wordwrap` (as in UMLet). Test: reference picture `text_cut` (a long state line, a class with more lines than fit, a note).

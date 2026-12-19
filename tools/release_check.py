@@ -19,7 +19,7 @@ OUT = os.path.join(ROOT, "build", "release")
 LIBS = "-lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt".split()
 PICTURES = {"features": "1", "diagrams": "0.5",                 # reference diagram -> export scale
             "diagrams_zoom2": "0.5",                            # saved by UMLet at 20 % zoom (arrow points are not zoomed)
-            "fonts_mono": "1", "fonts_serif": "1", "text_cut": "1"}             # the diagram font: fontfamily= / fontsize=
+            "fonts_mono": "1", "fonts_serif": "1", "text_cut": "1", "text_wrap": "1"}             # the diagram font: fontfamily= / fontsize=
 done, skipped = [], []
 
 

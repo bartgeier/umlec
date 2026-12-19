@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1">
+  <zoom_level>10</zoom_level>
+  <element><id>UMLState</id><coordinates><x>10</x><y>10</y><w>120</w><h>80</h></coordinates>
+    <panel_attributes>State hiermit teilen wir ihnen mit dass
+style=wordwrap</panel_attributes><additional_attributes/></element>
+  <element><id>UMLState</id><coordinates><x>160</x><y>10</y><w>120</w><h>80</h></coordinates>
+    <panel_attributes>State hiermit teilen wir ihnen mit dass</panel_attributes><additional_attributes/></element>
+  <element><id>UMLClass</id><coordinates><x>10</x><y>110</y><w>120</w><h>110</h></coordinates>
+    <panel_attributes>Name
+--
+-attribute: a very long type name
+-b: int
+style=wordwrap</panel_attributes><additional_attributes/></element>
+  <element><id>UMLNote</id><coordinates><x>160</x><y>110</y><w>120</w><h>60</h></coordinates>
+    <panel_attributes>a very long line of a note that is wider than the note, more than the height allows
+style=wordwrap</panel_attributes><additional_attributes/></element>
+  <element><id>UMLUseCase</id><coordinates><x>310</x><y>10</y><w>140</w><h>90</h></coordinates>
+    <panel_attributes>use case with a long description that must wrap
+style=wordwrap</panel_attributes><additional_attributes/></element>
+  <element><id>UMLNote</id><coordinates><x>310</x><y>130</y><w>140</w><h>90</h></coordinates>
+    <panel_attributes>Supercalifragilisticexpialidocious word and
+halign=left
+valign=center
+style=wordwrap</panel_attributes><additional_attributes/></element>
+</diagram>

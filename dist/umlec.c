@@ -20553,6 +20553,7 @@ typedef struct {
     int stype;                   /* SpecialType, from `type=` of UMLSpecialState */
     float lw;
     int halign;                  /* 0 left, 1 center, 2 right */
+    bool wrap;                   /* style=wordwrap: long lines are wrapped at the width of the element (UMLet) */
     bool halign_set;             /* halign= was given: it then holds for the whole element (otherwise states and classes switch to left after the first `--`) */
     int valign;                  /* 0 top, 1 center, 2 bottom (UMLet: states / use cases default to center, the rest to top) */
     int etx_off[4], etx_len[4];  /* relation end texts m1 m2 r1 r2: where the value is in `text` (len 0 = none) */
@@ -20819,6 +20820,7 @@ static void parse_style(Elem *e)
     e->halign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
     e->valign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
     e->halign_set = false;
+    e->wrap = false;
 
     for (;;) {
         const char *nl = strchr(p, '\n');
@@ -20844,6 +20846,7 @@ static void parse_style(Elem *e)
                 if (t >= 0 && t <= 100 && vl > 0) { bg_alpha = (int)(255.0 - t*2.55); bg_default = false; }
             }
             else if (kl == 5 && !strncmp(p, "layer", 5)) { if (vl > 0) e->layer = atoi(v); }
+            else if (kl == 5 && !strncmp(p, "style", 5)) { e->wrap = e->kind != K_REL && vl >= 8 && !strncmp(v, "wordwrap", 8); }      /* autoresize / noresize are not supported yet */
             else if (e->kind == K_REL && kl == 2 && (p[0] == 'm' || p[0] == 'r') && (p[1] == '1' || p[1] == '2')) {          /* end texts */
                 int slot = (p[0] == 'r' ? 2 : 0) + (p[1] - '1');
                 e->etx_off[slot] = (int)(v - e->text); e->etx_len[slot] = vl;
@@ -21609,20 +21612,89 @@ static void draw_text_line(const Elem *e, const Ln *l, float x0, float w, float 
 
 static const Color SELC = { 0, 120, 255, 255 };
 
+/* ---- style=wordwrap: UMLet's TextSplitter. A segment holds whole words while they fit (leading blanks stay with the first word, the
+ * blanks between two segments are dropped); a word that is wider than the line is cut by characters. The width is measured in
+ * world units (zoom 1), so the wrapping does not change with the zoom or between screen and export. The usable width is the
+ * element's width minus 2*5 (distance to the border) minus the width of an "n" (UMLet keeps that free so no letter is hidden); in a
+ * use case (ellipse) it is the width of the ellipse at the top and bottom of the line. */
+typedef struct { int off, len; } Seg;
+#define WRAP_MAX_SEGS 64
+static bool is_blank(char c) { return c == ' ' || c == '\t'; }
+static float seg_w(const char *s, int b, int e, int style)
+{
+    char buf[512]; int n = e - b;
+    if (n > 511) n = 511;
+    memcpy(buf, s + b, (size_t)n); buf[n] = 0;
+    return doc_text_w(buf, doc_px(), style);
+}
+static float wrap_avail(const Elem *e, float y_top)               /* y_top: top of the line box, world units from the element's top */
+{
+    float full = e->w, n = doc_text_w("n", doc_px(), FS_REGULAR);
+    if (e->shape == SH_ELLIPSE) {
+        float hh = e->h/2, t = fmaxf(fabsf(y_top - hh), fabsf(y_top + doc_hmax() - hh))/(hh > 0 ? hh : 1);
+        full = t >= 1 ? 0 : e->w*sqrtf(1 - t*t);
+    }
+    return full - 2*TEXT_INSET - n;
+}
+/* The text of line `l` cut into segments; the first line box starts y_top (world) below the element's top. Returns how many (at least 1). */
+static int wrap_line(const Elem *e, const Ln *l, float y_top, Seg *seg, int cap)
+{
+    const char *s = e->text + l->off;
+    int len = l->len, from = 0, ns = 0, style = (l->bold ? FS_BOLD : 0) | (l->italic ? FS_ITALIC : 0);
+    if (len <= 0) { seg[0].off = 0; seg[0].len = 0; return 1; }
+    while (ns < cap) {
+        float maxw = wrap_avail(e, y_top + (float)ns*doc_line());
+        int b = from, p, end;
+        if (from > 0) while (b < len && is_blank(s[b])) b++;
+        if (b >= len) break;
+        p = b;
+        while (p < len && is_blank(s[p])) p++;                       /* leading blanks belong to the first word */
+        while (p < len && !is_blank(s[p])) p++;                      /* the first word */
+        end = p;
+        if (seg_w(s, b, end, style) > maxw) {                        /* too long: as many characters as fit (at least one) */
+            while (end > b + 1) {
+                end--;
+                while (end > b + 1 && ((unsigned char)s[end] & 0xC0) == 0x80) end--;     /* never inside a UTF-8 character */
+                if (seg_w(s, b, end, style) <= maxw) break;
+            }
+        } else {
+            for (;;) {                                               /* more words while they still fit */
+                int q = end, r;
+                while (q < len && is_blank(s[q])) q++;
+                if (q >= len) break;
+                r = q;
+                while (r < len && !is_blank(s[r])) r++;
+                if (seg_w(s, b, r, style) > maxw) break;
+                end = r;
+            }
+        }
+        seg[ns].off = b; seg[ns].len = end - b; ns++;
+        from = end;
+        if (end >= len) break;
+    }
+    if (!ns) { seg[0].off = 0; seg[0].len = 0; ns = 1; }
+    return ns;
+}
+
 /* UMLet paints every element inside its own rectangle: text that does not fit (a long line, more lines than the height) is cut at
  * the border. A scissor costs a batch flush, so only an element whose text really sticks out gets one. This is a cheap
  * pre-check in the layout of the text block below (y = top of the first line box, in screen px): the last line box ends below the
  * element, or a line may be wider than it (the width is measured only if the line could be: more than 1 em per character). */
-static bool text_sticks_out(const Elem *e, float rw, float bottom, float y, float lh, float size)
+static bool text_sticks_out(const Elem *e, float rw, float top, float bottom, float y, float lh, float size)
 {
     int i, seen = 0;
     float avail = rw - TEXT_INSET*cam.zoom;
     for (i = 0; i < e->nln; i++) {
         const Ln *l = &e->ln[i];
+        Seg sg[WRAP_MAX_SEGS];
         if (l->divider) { y += seen ? 5.0f*cam.zoom : 10.0f*cam.zoom; continue; }
         seen = 1;
+        if (e->wrap) {                                               /* wrapped lines always fit across; only the height can run out */
+            int ns = wrap_line(e, l, (y - top)/cam.zoom, sg, WRAP_MAX_SEGS);
+            y += lh*(float)(ns - 1);
+        }
         if (y + lh > bottom) return true;
-        if ((float)l->len*size > avail && l->len > 0) {
+        if (!e->wrap && (float)l->len*size > avail && l->len > 0) {
             char buf[512]; int n = l->len < 511 ? l->len : 511;
             memcpy(buf, e->text + l->off, n); buf[n] = 0;
             if (doc_text_w(buf, size, (l->bold ? FS_BOLD : 0) | (l->italic ? FS_ITALIC : 0)) > avail) return true;
@@ -22039,10 +22111,17 @@ static void draw_elem(Elem *e)
             if (e->valign != 0) {                                                 /* valign=center / bottom (UMLet's TextPrintFacet) */
                 float total = 0;
                 int any = 0;
-                for (i = 0; i < e->nln; i++) { if (e->ln[i].divider) total += any ? 5.0f*z : 10.0f*z; else { total += lh; any = 1; } }
+                for (i = 0; i < e->nln; i++) {
+                    if (e->ln[i].divider) total += any ? 5.0f*z : 10.0f*z;
+                    else {
+                        Seg sg[WRAP_MAX_SEGS];
+                        total += lh*(e->wrap ? (float)wrap_line(e, &e->ln[i], 5.5f + total/z, sg, WRAP_MAX_SEGS) : 1.0f);
+                        any = 1;
+                    }
+                }
                 y = text_block_top(e->valign, ry, rh, total, z);
             }
-            clip = !style_default && text_sticks_out(e, rw, ry + rh, y, lh, size);       /* palette thumbnails have their own scissor */
+            clip = !style_default && text_sticks_out(e, rw, ry, ry + rh, y, lh, size);       /* palette thumbnails have their own scissor */
             if (clip) BeginScissorMode((int)r.x, (int)r.y, (int)r.width, (int)r.height);
             for (i = 0; i < e->nln; i++) {
                 const Ln *l = &e->ln[i];
@@ -22056,8 +22135,19 @@ static void draw_elem(Elem *e)
                     seen_text = 1;
                     int al = e->halign;                           /* UMLet: classes and states are centered until the first `--`, then left, unless halign= is given */
                     if (!e->halign_set) { if (e->classHeader) al = section == 0 ? 1 : 0; else if (e->shape == SH_ROUND && section > 0) al = 0; }
-                    draw_text_line(e, l, rx, rw, y + text_baseline_fix(e->valign)*z, size, al);
-                    y += lh;
+                    if (e->wrap && l->len > 0) {
+                        Seg sg[WRAP_MAX_SEGS];
+                        int k, ns = wrap_line(e, l, (y - ry)/z, sg, WRAP_MAX_SEGS);
+                        for (k = 0; k < ns; k++) {
+                            Ln t = *l;
+                            t.off = l->off + sg[k].off; t.len = sg[k].len;
+                            if (y < ry + rh) draw_text_line(e, &t, rx, rw, y + text_baseline_fix(e->valign)*z, size, al);   /* UMLet prints nothing below the element */
+                            y += lh;
+                        }
+                    } else {
+                        draw_text_line(e, l, rx, rw, y + text_baseline_fix(e->valign)*z, size, al);
+                        y += lh;
+                    }
                 }
             }
             if (clip) EndScissorMode();
