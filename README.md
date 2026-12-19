@@ -36,6 +36,7 @@ On Linux you need the development packages for X11 and OpenGL:
 `third_party/` and `amalgam/` are not in git. The commands that fetch them are in `./build.sh help`.
 
 **Only Linux (X11 / Xwayland) has been tested.** Windows (MinGW) and macOS builds are prepared but untried.
+A Windows build cross-compiled on Linux was started once in a Windows 11 VM; see [WINDOWS-TEST.md](WINDOWS-TEST.md).
 
 ## Use
 

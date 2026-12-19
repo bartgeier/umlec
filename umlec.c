@@ -3945,6 +3945,7 @@ extern bool amalgam_HasUnreadInput(void);
 extern unsigned amalgam_HeldModifiers(void);
 extern void amalgam_TakeKeyboard(void);
 extern bool amalgam_KeyboardStranded(void);
+extern void amalgam_ShowError(const char *text);
 #define STRANDED_WAIT 0.2                  /* seconds the contradiction must last: a normal change of windows passes through it */
 
 #define IDLE_AFTER 0.25     /* seconds without activity before the app stops redrawing and waits for events */
@@ -4068,6 +4069,13 @@ int main(int argc, char **argv)
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(1280, 800, "umlec");
+    if (!IsWindowReady()) {                        /* no OpenGL 3.3 (a virtual machine without a graphics driver, for example) */
+        static const char *msg = "umlec cannot open its window: it needs OpenGL 3.3, and this computer or virtual machine does not offer it.\n"
+                                 "On Windows in a virtual machine, put Mesa's opengl32.dll and libgallium_wgl.dll next to umlec.exe and set GALLIUM_DRIVER=llvmpipe.";
+        fprintf(stderr, "%s\n", msg);
+        amalgam_ShowError(msg);                      /* a message box on Windows, where a program without a console prints nothing */
+        return 1;
+    }
     SetExitKey(KEY_NULL);
     SetTargetFPS(bench ? 0 : 60);
     GuiSetStyle(DEFAULT, TEXT_SIZE, 20);

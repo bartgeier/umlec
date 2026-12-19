@@ -860,3 +860,11 @@ moment: Hyprland and `_NET_ACTIVE_WINDOW` name umlec, the X input focus is at UM
 (`amalgam_KeyboardStranded`, at most every 50 ms and about once a second when idle) and takes the focus when it has lasted 0.2 s.
 It leaves the focus alone when another window is named active or when an override-redirect window (menu, launcher) holds it. The
 scenario `keyboard_at_other_window` covers all three cases.
+
+## 48. No OpenGL 3.3 (2026-12-19)
+
+In the Windows 11 VM (OpenGL 1.1 only, Microsoft's opengl32.dll) umlec closed without a word: raylib went on after the context was
+created and crashed in its shader loader. `InitWindow()` is now patched (`tools/amalgamate.py`): without `GLAD_GL_VERSION_3_3` it logs a
+warning, clears `CORE.Window.ready` and returns; `main()` then shows a message (stderr, and a message box on Windows, where a program
+without a console prints nothing) and exits with 1. Scenario `no_opengl_says_so` forces Mesa to offer 3.0. The cross-compiled
+`umlec.exe` was started in the VM with Mesa's DLLs and `GALLIUM_DRIVER=llvmpipe`; see `WINDOWS-TEST.md`.

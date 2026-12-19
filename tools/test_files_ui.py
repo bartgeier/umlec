@@ -119,7 +119,14 @@ def stuck_keyboard(name):
     ok = all(k + "=1" in r.stdout for k in ("focus_back", "left_inactive", "left_popup", "taken_back")) and any(z > 1.05 for z in zooms) and re.search(r"input\.key +code=65 .*ctrl=1", t) is not None
     print("%-26s %s" % (name, "ok" if ok else "FAIL  -> %s zooms=%s %s" % (r.stdout.strip(), zooms, r.stderr.strip())))
     return ok
+def no_opengl(name):
+    """Without OpenGL 3.3 the program must say so and stop (it used to crash inside raylib). Mesa is told to offer only 3.0."""
+    r = subprocess.run([UMLEC, "--frames", "3"], env=dict(os.environ, MESA_GL_VERSION_OVERRIDE="3.0"), capture_output=True, text=True, timeout=60)
+    ok = r.returncode == 1 and "OpenGL 3.3" in r.stderr
+    print("%-26s %s" % (name, "ok" if ok else "FAIL  -> exit %d, stderr: %s" % (r.returncode, r.stderr.strip()[:200])))
+    return ok
 scenarios = {
+ "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
  "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),
  "save_as_typed_name": lambda: run("save_as_typed_name", {}, FR, ["key s ctrl", "wait 600", "type mytest", "wait 200", "key Return", "wait 900"],
      lambda tmp, out, t: (len(texts(os.path.join(tmp, "mytest.uxf")) or []) == SAMPLE4 and len(texts(out) or []) == SAMPLE4, "mytest.uxf missing or wrong: %s" % texts(os.path.join(tmp, "mytest.uxf")))),
