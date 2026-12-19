@@ -23039,7 +23039,7 @@ static void palettes_init(void)
 
     p = &PAL[npal++]; p->name = "State Machine";
     pal_add(p, "State", "UMLState", 120, 50, "State", NULL);
-    pal_add(p, "State + activity", "UMLState", 140, 80, "State\n--\nentry / action\ndo / activity", NULL);
+    pal_add(p, "State + activity", "UMLState", 140, 80, "State\n--\nentry / action\ndo / activity\nvalign=top", NULL);
     pal_add(p, "Initial", "UMLSpecialState", 20, 20, "type=initial", NULL);
     pal_add(p, "Final", "UMLSpecialState", 20, 20, "type=final", NULL);
     pal_add(p, "Decision", "UMLSpecialState", 40, 40, "type=decision", NULL);
