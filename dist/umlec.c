@@ -20512,7 +20512,7 @@ static const int font_mono_bolditalic_ttf_len = 23652;
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.5"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.6"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
