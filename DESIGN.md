@@ -957,3 +957,16 @@ program `./umlec`. Now every name is unique:
 - Folders: `src/` source, `dist/` single file + its build script, `tests/` unit tests and reference pictures, `tools/` generators and
   test helpers, `examples/` sample diagrams (some saved by the original UMLet for comparison), `assets/` font licences, `demo/` the
   raylib smoke test, `amalgam/` `third_party/` `build/` `bench/` generated or fetched (not in git).
+
+## 54. Update wizard (2026-12-20)
+
+A click on "Check for update" (any colour) opens a modal wizard and starts a fresh check (a check that is already running is not
+started twice). Reason (the user): the old status-line sentence for a green button was the OLD answer, and a change showed only as a
+colour change. The wizard has no sentence until its own check has answered. Pages by state: looking (Cancel); up to date + newest
+release (OK); version X is available + "You are using Y" (Open download page, Cancel); could not look + a plain reason (Try again,
+Close); no release published yet (OK); not available on this system (OK). Enter = main button, Escape = close. The status-line
+messages of the check are gone; the button colour and its tooltip stay. Failures are put in plain words (no connection / no answer in
+time / curl not installed) instead of curl's own text. Test hook `--update-wizard` opens it at start (screenshots); `UMLEC_NO_UPDATE_CHECK`
+still applies to the automatic check only. UI scenarios: `update_click_asks_again` (a fake server whose answer changes from the second
+request on: current at start, available after the click), `update_wizard_closes` (Escape closes, the toolbar works again).
+Next steps (not done): download + progress + Cancel + SHA-256 check (needs `latest.json` in the release), then Install + restart.

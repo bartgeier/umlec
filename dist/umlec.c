@@ -24275,16 +24275,16 @@ static void help_draw(int W, int H)
 
 /* ------------------------------------------------------------- update check
  * A button in the toolbar says whether a newer umlec is published on GitHub: green = this is the newest, red = a newer release
- * exists (a click opens its download page in the browser), gray = not known (not checked yet, still checking, not connected, no
- * release yet). It only LOOKS: nothing is downloaded or replaced. The check starts when the button is clicked (or with
- * --check-updates, and by itself at every normal start unless --no-update-check); it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
+ * exists, gray = not known (not checked yet, still checking, not connected, no release yet). A click always opens the wizard (a
+ * dialog) and asks again, so what it says is never stale; for a newer version it offers the download page. Nothing is downloaded or
+ * replaced yet. The check also starts with --check-updates, and by itself at every normal start unless --no-update-check; it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
  * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). Not on Windows yet. */
 #define UPDATE_API  "https://api.github.com/repos/bartgeier/umlec/releases/latest"
 #define UPDATE_PAGE "https://github.com/bartgeier/umlec/releases/latest"
 typedef enum { UPD_UNKNOWN, UPD_CHECKING, UPD_CURRENT, UPD_AVAILABLE, UPD_OFFLINE, UPD_NO_RELEASE, UPD_UNSUPPORTED } UpdState;
 static UpdState upd_state = UPD_UNKNOWN;
 static char upd_latest[48], upd_why[120];
-static bool upd_user = false;                    /* the check was started by a click: say the result in the status line */
+static bool upd_wiz = false;                     /* the update wizard (a dialog) is open: it owns the input */
 
 /* "v1.2.3", "1.2", "1.2.3-rc1": up to four numbers (a suffix is ignored); negative when a is older than b */
 static int version_cmp(const char *a, const char *b)
@@ -24335,6 +24335,9 @@ static UpdState upd_classify(const char *out, char *latest, size_t ln, char *why
         while (out[i] && out[i] != '\n' && i < (int)wn - 1) { why[i] = out[i]; i++; }
         why[i] = 0;
         if (!why[0]) snprintf(why, wn, "no connection to GitHub");
+        else if (strstr(why, "not found")) snprintf(why, wn, "the program curl is not installed");
+        else if (strstr(why, "(6)") || strstr(why, "(7)")) snprintf(why, wn, "no connection to GitHub");
+        else if (strstr(why, "(28)")) snprintf(why, wn, "GitHub did not answer in time");
     }
     return UPD_OFFLINE;
 }
@@ -24350,7 +24353,7 @@ static void upd_text(char *buf, size_t n)
     case UPD_UNKNOWN:     snprintf(buf, n, "Not checked yet - click to look for a newer umlec"); break;
     case UPD_CHECKING:    snprintf(buf, n, "Checking for a newer umlec ..."); break;
     case UPD_CURRENT:     snprintf(buf, n, "umlec %s is up to date (newest release: %s)", UMLEC_VERSION, upd_latest); break;
-    case UPD_AVAILABLE:   snprintf(buf, n, "Newer version %s available (this is %s) - click to open the download page", upd_latest, UMLEC_VERSION); break;
+    case UPD_AVAILABLE:   snprintf(buf, n, "Newer version %s available (this is %s) - click for details", upd_latest, UMLEC_VERSION); break;
     case UPD_OFFLINE:     snprintf(buf, n, "Not connected: %s - click to try again", upd_why); break;
     case UPD_NO_RELEASE:  snprintf(buf, n, "umlec %s - no release is published on GitHub yet", UMLEC_VERSION); break;
     default:              snprintf(buf, n, "The update check is not available on this system yet"); break;
@@ -24388,30 +24391,21 @@ static void *upd_worker(void *arg)
     return NULL;
 }
 #endif
-static void upd_say(void)
-{
-    char t[260];
-    upd_text(t, sizeof t);
-    set_status(t);
-}
 static void upd_start(bool user)
 {
-    upd_user = user;
 #if defined(_WIN32)
+    (void)user;
     upd_state = UPD_UNSUPPORTED;
-    if (user) upd_say();
 #else
     if (upd_state == UPD_CHECKING) return;
     __atomic_store_n(&upd_done, 0, __ATOMIC_RELEASE);
     upd_out[0] = 0;
     if (pthread_create(&upd_thread, NULL, upd_worker, NULL) != 0) {
         upd_state = UPD_OFFLINE; snprintf(upd_why, sizeof upd_why, "the check could not be started");
-        if (user) upd_say();
         return;
     }
     upd_state = UPD_CHECKING;
     TRACE("update.start", "user=%d", user ? 1 : 0);
-    if (user) upd_say();
 #endif
 }
 /* every frame: pick up the result of the helper thread */
@@ -24422,7 +24416,6 @@ static void upd_poll(void)
         pthread_join(upd_thread, NULL);
         upd_state = upd_classify(upd_out, upd_latest, sizeof upd_latest, upd_why, sizeof upd_why);
         TRACE("update.state", "state=%s latest=%s why=%s", upd_state_name(), tq(upd_latest), tq(upd_why));
-        if (upd_user) upd_say();
         dirty = true;
     }
 #endif
@@ -24444,20 +24437,76 @@ static void upd_open_page(void)
     if (system(cmd) != 0) set_status("could not start the web browser");
 #endif
 }
+/* a click on the button opens the wizard and asks again (a check that is already running is not started twice) */
 static void upd_click(void)
 {
-    char t[260];
+    upd_wiz = true;
+    TRACE("update.wizard", "open");
+    if (upd_state != UPD_CHECKING) upd_start(true);
+}
+static void upd_wizard_close(void)
+{
+    upd_wiz = false;
+    TRACE("update.wizard", "close");
+    dirty = true;
+}
+/* The wizard: what the check found, and what can be done about it. Enter presses the main button, Escape closes. */
+static void upd_wizard_draw(int W, int H)
+{
+    float bw = fminf(520.0f, (float)W - 40.0f), bh = 220;
+    Rectangle box = { ((float)W - bw)/2, ((float)H - bh)/2, bw, bh };
+    const char *l1 = "", *l2 = "", *main_b = NULL, *cancel_b = NULL;
+    char t1[200], t2[200];
+    Rectangle rc = { box.x + box.width - 12 - 100, box.y + bh - 48, 100, 34 }, rm = rc;
+    bool main_hit = false, cancel_hit = false;
+    t1[0] = t2[0] = 0;
     switch (upd_state) {
-    case UPD_CHECKING: upd_say(); break;
+    case UPD_CURRENT:
+        snprintf(t1, sizeof t1, "umlec %s is up to date.", UMLEC_VERSION);
+        snprintf(t2, sizeof t2, "The newest release is %s.", upd_latest);
+        main_b = "OK"; break;
     case UPD_AVAILABLE:
-        upd_text(t, sizeof t);
-        upd_open_page();
-        snprintf(t, sizeof t, "Version %s is available (this is %s): opening the download page", upd_latest, UMLEC_VERSION);
-        set_status(t);
-        break;
-    case UPD_CURRENT: upd_say(); upd_start(false); break;                 /* say it, and look again quietly */
-    default: upd_start(true); break;
+        snprintf(t1, sizeof t1, "Version %s is available.", upd_latest);
+        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
+        main_b = "Open download page"; cancel_b = "Cancel"; break;
+    case UPD_OFFLINE:
+        snprintf(t1, sizeof t1, "Could not look for a newer version:");
+        snprintf(t2, sizeof t2, "%.60s", upd_why);
+        main_b = "Try again"; cancel_b = "Close"; break;
+    case UPD_NO_RELEASE:
+        snprintf(t1, sizeof t1, "No release is published on GitHub yet.");
+        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
+        main_b = "OK"; break;
+    case UPD_UNSUPPORTED:
+        snprintf(t1, sizeof t1, "The update check is not available");
+        snprintf(t2, sizeof t2, "on this system yet.");
+        main_b = "OK"; break;
+    default:                                                     /* unknown / checking */
+        snprintf(t1, sizeof t1, "Looking for a newer version ...");
+        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
+        cancel_b = "Cancel"; break;
     }
+    l1 = t1; l2 = t2;
+    if (main_b) {
+        float mw = fmaxf(100.0f, text_w(main_b, 20) + 30);
+        if (cancel_b) rm = (Rectangle){ rc.x - 8 - mw, rc.y, mw, 34 };
+        else rm = (Rectangle){ rc.x + rc.width - mw, rc.y, mw, 34 };
+    }
+    DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
+    DrawRectangleRec(box, (Color){ 250, 250, 250, 255 });
+    DrawRectangleLinesEx(box, 1, (Color){ 90, 90, 90, 255 });
+    text_draw("Check for update", (Vector2){ box.x + 14, box.y + 10 }, 22, BLACK);
+    text_draw(l1, (Vector2){ box.x + 14, box.y + 56 }, 20, BLACK);
+    text_draw(l2, (Vector2){ box.x + 14, box.y + 88 }, 18, DARKGRAY);
+    if (main_b && GuiButton(rm, main_b)) main_hit = true;
+    if (cancel_b && GuiButton(rc, cancel_b)) cancel_hit = true;
+    if (main_b && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) main_hit = true;
+    if (IsKeyPressed(KEY_ESCAPE)) cancel_hit = true;
+    if (main_hit) {
+        if (upd_state == UPD_AVAILABLE) { upd_open_page(); upd_wizard_close(); }
+        else if (upd_state == UPD_OFFLINE) upd_start(true);
+        else upd_wizard_close();
+    } else if (cancel_hit) upd_wizard_close();
 }
 /* The label is always the same (it says what the button DOES); the colour and the tooltip say what the check found. */
 #define UPD_LABEL "Check for update"
@@ -24987,6 +25036,7 @@ int main(int argc, char **argv)
     const char *open_path = NULL, *shot = NULL, *save_path = NULL, *exit_save = NULL, *export_cli = NULL;
     double run_seconds = 0;                           /* test: exit after this many seconds (idle logic stays active) */
     int preselect = -1;                               /* test: start with this element selected (for screenshots) */
+    bool hook_wizard = false;                                                        /* test: open the update wizard at start (screenshots) */
     const char *hook_dialog = NULL, *hook_msg = NULL, *hook_dialog_dir = NULL;     /* test: open a dialog / prompt at start (screenshots) */
     bool hook_menu = false, hook_modify = false;
     float export_scale = 1.0f;
@@ -25028,6 +25078,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--dialog") && a + 1 < argc) hook_dialog = argv[++a];
         else if (!strcmp(argv[a], "--dialog-dir") && a + 1 < argc) hook_dialog_dir = argv[++a];
         else if (!strcmp(argv[a], "--msg") && a + 1 < argc) hook_msg = argv[++a];
+        else if (!strcmp(argv[a], "--update-wizard")) hook_wizard = true;
         else if (!strcmp(argv[a], "--menu")) hook_menu = true;
         else if (!strcmp(argv[a], "--modify")) hook_modify = true;
         else if (!strcmp(argv[a], "--export") && a + 1 < argc) export_cli = argv[++a];
@@ -25127,6 +25178,7 @@ int main(int argc, char **argv)
     if (preselect >= 0 && preselect < nE) E[preselect].sel = true;
     if (hook_modify) touch();
     if (hook_dialog) { dlg_open(!strcmp(hook_dialog, "save") ? DLG_SAVE : DLG_OPEN, AFTER_NONE, NULL); if (hook_dialog_dir) dlg_set_dir(hook_dialog_dir); }
+    if (hook_wizard) upd_click();
     if (hook_msg) {
         if (!strcmp(hook_msg, "unsaved")) msg_open(MSG_UNSAVED, "Save changes to\nthis diagram\nbefore continuing?", AFTER_QUIT, NULL, NULL);
         else if (!strcmp(hook_msg, "overwrite")) msg_open(MSG_OVERWRITE, "diagram.uxf already exists.\nReplace it?", AFTER_NONE, NULL, "diagram.uxf");
@@ -25176,7 +25228,7 @@ int main(int argc, char **argv)
     {
         Vector2 m = GetMousePosition(), wm;
         bool in_canvas, ctrl, shift, extend, act;
-        bool modal = dlg.mode != DLG_NONE || mbox.kind != MSG_NONE;      /* a dialog or prompt owns the input */
+        bool modal = dlg.mode != DLG_NONE || mbox.kind != MSG_NONE || upd_wiz;      /* a dialog, prompt or the update wizard owns the input */
         bool modal_in = modal || file_menu_open || help_menu_open || help_open;      /* ...or a menu or the help table is open */
         int sc;
         win_w = W; win_h = H;
@@ -25618,6 +25670,7 @@ int main(int argc, char **argv)
             GuiUnlock();
         }
         if (mbox.kind != MSG_NONE) msg_draw(W, H, ui_now);
+        if (upd_wiz) upd_wizard_draw(W, H);
         EndDrawing();
 
         /* a finished action (not a drag in progress) becomes an undo step */

@@ -38,9 +38,11 @@ APP_TEST(update, answer_becomes_state)
     s = upd_classify("{}\n403", latest, sizeof latest, why, sizeof why);
     EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "refused"));
     s = upd_classify("curl: (6) Could not resolve host: api.github.com\n000", latest, sizeof latest, why, sizeof why);
-    EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "Could not resolve host"));                        /* not connected: curl's own words */
+    EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "no connection"));                                   /* not connected: plain words */
     s = upd_classify("sh: 1: curl: not found", latest, sizeof latest, why, sizeof why);
-    EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "curl: not found"));
+    EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "curl is not installed"));
+    s = upd_classify("curl: (28) Operation timed out after 10001 milliseconds\n000", latest, sizeof latest, why, sizeof why);
+    EXPECT_TRUE(s == UPD_OFFLINE && strstr(why, "did not answer"));
     s = upd_classify("{\"x\":1}\n200", latest, sizeof latest, why, sizeof why);
     EXPECT_TRUE(s == UPD_OFFLINE);                                                                 /* 200 without a tag */
 }

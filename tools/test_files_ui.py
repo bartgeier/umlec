@@ -162,24 +162,29 @@ def keyword_copy():
     os.makedirs(os.path.join(SCR, name), exist_ok=True)
     if os.path.exists(txt): os.remove(txt)
     return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 97", "wait 600", "click 490 170", "wait 400", "cliptext " + txt, "wait 200"], check)
-def fake_github(code, body):
-    """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL)."""
+def fake_github(code, body, later=None):
+    """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL).
+    `later`: the body from the second request on (a release that appears while the program runs)."""
     import http.server, threading
+    asked = [0]
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers()
-            self.wfile.write(body.encode())
+            asked[0] += 1
+            b = later if (later and asked[0] > 1) else body
+            self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers()
+            self.wfile.write(b.encode())
         def log_message(self, *a): pass
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
-def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=False, opens=False, auto=False):
+def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=False, opens=False, auto=False, later_tag=None):
     """The update button: the check ends in `state`; `click`: no --check-updates, the check starts with a click on the button;
     `auto`: neither the flag nor a click, the program looks by itself at its start;
-    `opens`: the button is clicked when it is red and the download page must be opened (the browser command is replaced by a script)."""
+    `later_tag`: the server names this tag from its second answer on; `opens`: the button is clicked and then \"Open download page\" in the wizard
+    (the browser command is replaced by a script)."""
     import socket
     body = '{"url":"x","tag_name":"%s","name":"%s"}' % (tag, tag) if code == 200 else '{"message":"Not Found"}'
-    srv = fake_github(code, body) if online else None
+    srv = fake_github(code, body, '{"url":"x","tag_name":"%s"}' % later_tag if later_tag else None) if online else None
     if online: port = srv.server_address[1]
     else:
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()         # a port nobody listens on
@@ -190,15 +195,23 @@ def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=Fals
     env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % port, "UMLEC_OPEN_CMD": opener}
     if auto: env["UMLEC_NO_UPDATE_CHECK"] = ""
     script = ["wait 1500"] if not click else ["click 1222 22", "wait 1500"]
-    if opens: script += ["click 1222 22", "wait 800"]
+    if opens: script = ["wait 1500", "click 1222 22", "wait 1500", "click 680 484", "wait 800"]       # the button, then "Open download page" in the wizard
     def check(tmp, out, took):
-        ok = happened(tmp, "update.state", "state=" + state) and (not click or happened(tmp, "update.start", "user=1")) and (not auto or happened(tmp, "update.start", "user=0"))
+        ok = happened(tmp, "update.state", "state=" + state) and (not click or (happened(tmp, "update.start", "user=1") and happened(tmp, "update.wizard", "open"))) and (not auto or happened(tmp, "update.start", "user=0"))
+        if later_tag: ok = ok and happened(tmp, "update.state", "state=current") and happened(tmp, "update.wizard", "open")
         if opens: ok = ok and happened(tmp, "update.open") and os.path.exists(opened) and open(opened).read().strip() == "https://github.com/bartgeier/umlec/releases/latest"
         elif state != "unknown": ok = ok and not happened(tmp, "update.open")
         return ok, "trace: %s" % [l for l in trace(tmp) if "update" in l or "status" in l][-4:]
     try: return run(name, {}, ("" if click or auto else "--check-updates ") + FR, script, check, extra_env=env)
     finally:
         if srv: srv.shutdown()
+def update_wizard_closes():
+    """The wizard of a current program: Escape closes it, and the toolbar works again afterwards (the Help menu opens the keyword table)."""
+    srv = fake_github(200, '{"tag_name":"v0.1.0"}')
+    env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % srv.server_address[1]}
+    def check(tmp, out, took): return (happened(tmp, "update.wizard", "open") and happened(tmp, "update.wizard", "close") and happened(tmp, "help.open"), "trace: %s" % [l for l in trace(tmp) if "update" in l or "help" in l])
+    try: return run("update_wizard_closes", {}, FR, ["click 1222 22", "wait 1200", "key Escape", "wait 300", "click 311 22", "wait 400", "click 400 97", "wait 600"], check, extra_env=env)
+    finally: srv.shutdown()
 def update_off_switch():
     """--no-update-check: nothing is asked, the button stays gray, even though a server is waiting."""
     srv = fake_github(200, '{"tag_name":"v9.9.9"}')
@@ -211,6 +224,8 @@ scenarios = {
  "update_no_release": lambda: update_scenario("update_no_release", "no_release", code=404),
  "update_not_connected": lambda: update_scenario("update_not_connected", "offline", online=False),
  "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True),
+ "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag="v0.1.0", later_tag="v9.9.9", auto=True, click=True),
+ "update_wizard_closes": lambda: update_wizard_closes(),
  "update_checks_at_start": lambda: update_scenario("update_checks_at_start", "available", tag="v9.9.9", auto=True),
  "update_off_switch": lambda: update_off_switch(),
  "help_keyword_copies": keyword_copy,
