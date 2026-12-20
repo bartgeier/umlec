@@ -48887,7 +48887,13 @@ const char *TextFormat(const char *text, ...); // Formatting of text with variab
 // include windows
 #define WIN32_LEAN_AND_MEAN 
 #include <windows.h>
+#if defined(__has_include)   // [amalgam patch] missing in older MinGW-w64
+#if __has_include(<playsoundapi.h>)
 #include <playsoundapi.h>
+#endif
+#else
+#include <playsoundapi.h>
+#endif
 
 // remove all our redefinitions so that raylib can define them properly
 #undef CloseWindow

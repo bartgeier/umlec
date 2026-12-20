@@ -159,6 +159,11 @@ def _x11_keychar_patches():
     return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
 
 PATCHES += _x11_keychar_patches()
+# Older MinGW-w64 (Ubuntu 22.04) has no playsoundapi.h; it only keeps a Windows name from clashing, so it is optional.
+PATCHES += [
+    ("#include <windows.h>\n#include <playsoundapi.h>\n",
+     "#include <windows.h>\n#if defined(__has_include)   // [amalgam patch] missing in older MinGW-w64\n#if __has_include(<playsoundapi.h>)\n#include <playsoundapi.h>\n#endif\n#else\n#include <playsoundapi.h>\n#endif\n"),
+]
 # Older Linux headers (Ubuntu 22.04, which the release is built on, for a program that also runs on older distributions) lack ABS_PROFILE.
 PATCHES += [
     ("#include <linux/input-event-codes.h>\n",
