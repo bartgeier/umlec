@@ -20513,7 +20513,7 @@ static const int font_mono_bolditalic_ttf_len = 23652;
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.10"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.11"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
@@ -66330,6 +66330,7 @@ RGFW_window* RGFW_createWindowPlatform(const char* name, RGFW_windowFlags flags,
 	Class.hInstance = inh;
 	Class.hCursor = LoadCursor(NULL, IDC_ARROW);
 	Class.lpfnWndProc = WndProcW;
+	Class.hbrBackground = CreateSolidBrush(RGB(245, 245, 245)); /* [amalgam patch] gray, not black, where a resize exposes new area */
 	Class.cbClsExtra = sizeof(RGFW_window*);
 
 	Class.hIcon = (HICON)LoadImageA(GetModuleHandleW(NULL), "RGFW_ICON", IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
@@ -66532,14 +66533,13 @@ RGFW_key RGFW_physicalToMappedKey(RGFW_key key) {
     UINT vsc = RGFW_rgfwToApiKey(key);
     BYTE keyboardState[256] = {0};
 
-    if (!GetKeyboardState(keyboardState))
-        return key;
+    /* [amalgam patch] no modifiers: the letter the key makes on this layout, also while Ctrl / Shift / Alt are held */
 
     UINT vk = MapVirtualKeyW(vsc, MAPVK_VSC_TO_VK);
     HKL layout = GetKeyboardLayout(0);
 
     wchar_t charBuffer[4] = {0};
-    int result = ToUnicodeEx(vk, vsc, keyboardState, charBuffer, 1, 0, layout);
+    int result = ToUnicodeEx(vk, vsc, keyboardState, charBuffer, 1, 4, layout);
 
     if (result == 1 && charBuffer[0] < 256) {
         return (RGFW_key)charBuffer[0];

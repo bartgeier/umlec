@@ -935,7 +935,7 @@ result in the status line; red -> open the release page in the browser; green ->
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
   than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
   own first line, or "curl: not found", is shown as the reason).
-- The version is `UMLEC_VERSION` (default "0.1.10", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+- The version is `UMLEC_VERSION` (default "0.1.11", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
   `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
 - Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
 - Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
@@ -1060,3 +1060,23 @@ four small functions (`amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill
   The window has a minimum width of 480 px (`SetWindowMinSize`; File ... Help end at x=342). Checked by screenshots at nine widths
   (1280 ... 480 px); the user's own screenshots of the first version showed that the order matters ("button smaller, then version, then
   statistics").
+
+## 60. Windows: Ctrl+Z and Ctrl+Y swapped on a German layout (2026-12-20)
+
+Found in the Windows VM (layout DEU; Linux/Hyprland was fine). Cause: on Windows `RGFW_physicalToMappedKey` (behind `GetKeyName`, which
+`key_for()` uses to bind shortcuts to the LETTER on the key cap) called `ToUnicodeEx` with the LIVE keyboard state. With Ctrl held, which is
+exactly the moment Ctrl+Z is pressed, that returns control characters (Z -> 0x1A), not the letter. `key_for()` refreshes its table about
+once a second, so the refresh happened during the shortcut; the table fell back to US positions and Z / Y were swapped. X11 does not
+look at modifiers for this lookup, so Linux never showed it. Fix (two patches in `tools/amalgamate.py`): no `GetKeyboardState` (an empty
+state: the key WITHOUT modifiers on the active layout) and `ToUnicodeEx` flag 4 (Windows 10 1607+: do not change the keyboard state, so a dead
+key is not swallowed). Not testable on Linux; to be confirmed in the VM (Ctrl+Z undoes, Ctrl+Y redoes, on a DEU layout).
+
+## 61. Windows: black strip when the window is enlarged (2026-12-20)
+
+Found in the VM. The Windows window class had no background brush (`hbrBackground` empty), and while a window is dragged by its edge Windows
+runs its own message loop, so the program's frame loop does not run until the drag ends. The strip that the enlargement exposes was painted by
+nobody (the OpenGL buffer for it is undefined: black under Mesa). Fix (amalgam patch): a light gray brush (245, the colour of the properties
+panel), so the strip is gray while dragging; the program redraws at the final size as soon as the drag ends. NOT used: CS_HREDRAW / CS_VREDRAW
+(they repaint the WHOLE window gray at every step). A live redraw during the drag would need the drawing block of the main loop (which also
+handles the buttons: `GuiButton` returns clicks) to be callable from the window procedure; not done, because a second call could trigger an
+action twice. To be confirmed in the VM.

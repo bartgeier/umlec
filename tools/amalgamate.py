@@ -159,6 +159,31 @@ def _x11_keychar_patches():
     return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
 
 PATCHES += _x11_keychar_patches()
+
+# Windows: the window class has no background brush, so a strip that a resize exposes is painted by nobody and shows black (the OpenGL buffer for
+# it is undefined, and while the window is dragged Windows runs its own message loop: the program's frame loop does not run until the drag
+# ends). A light gray brush (the colour of the properties panel) makes that strip gray instead. No CS_HREDRAW / CS_VREDRAW: they would repaint
+# the WHOLE window gray at every step of the drag.
+PATCHES += [
+    ("\tClass.lpfnWndProc = WndProcW;\n",
+     "\tClass.lpfnWndProc = WndProcW;\n\tClass.hbrBackground = CreateSolidBrush(RGB(245, 245, 245)); /* [amalgam patch] gray, not black, where a resize exposes new area */\n"),
+]
+
+# Windows: RGFW_physicalToMappedKey() (behind GetKeyName) asked ToUnicodeEx with the LIVE keyboard state. With Ctrl held, which is exactly
+# when Ctrl+Z is pressed, it returns control characters (0x1A for Z) instead of the letter, so the shortcut table fell back to US positions
+# and Ctrl+Z / Ctrl+Y were swapped on a German layout. An empty state asks "which character does this key make WITHOUT modifiers on this
+# layout"; flag 4 (Windows 10 1607+) keeps the call from changing the keyboard state (a dead key must not be swallowed).
+PATCHES += [
+    ("""    if (!GetKeyboardState(keyboardState))
+        return key;
+
+    UINT vk = MapVirtualKeyW(vsc, MAPVK_VSC_TO_VK);""",
+     """    /* [amalgam patch] no modifiers: the letter the key makes on this layout, also while Ctrl / Shift / Alt are held */
+
+    UINT vk = MapVirtualKeyW(vsc, MAPVK_VSC_TO_VK);"""),
+    ("ToUnicodeEx(vk, vsc, keyboardState, charBuffer, 1, 0, layout)",
+     "ToUnicodeEx(vk, vsc, keyboardState, charBuffer, 1, 4, layout)"),
+]
 # Windows only: a child process (the update wizard runs curl.exe, hidden) and the program's own path. The application is compiled
 # BEFORE windows.h is included (its names clash with raylib's), so these few Win32 calls live here; elsewhere it uses fork / exec itself.
 PATCHES += [
