@@ -935,7 +935,7 @@ result in the status line; red -> open the release page in the browser; green ->
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
   than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
   own first line, or "curl: not found", is shown as the reason).
-- The version is `UMLEC_VERSION` (default "0.1.7", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+- The version is `UMLEC_VERSION` (default "0.1.8", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
   `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
 - Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
 - Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
@@ -1045,3 +1045,15 @@ four small functions (`amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill
   CommandLineToArgvW reads it), `folder_of_a_path` (both separator kinds), `http_status_of_the_headers`.
 - NOT tested on a real Windows when this was written (no Wine here): `CreateProcessA` / `GetModuleFileNameA` / renaming a running exe,
   curl.exe's behaviour, antivirus / SmartScreen reactions. A test in the Windows VM with two releases is needed.
+
+## 59. Clearer install failures; the update button in a narrow window (2026-12-20)
+
+- Install failures name the STEP and the system's own reason, read from `errno` before anything else can change it: "could not move the
+  running program aside: Permission denied", "could not put the new program in place: ...", "could not replace the program: ...". The first
+  Windows test (the program ran from a network share, where Windows refuses to rename a running file) only said "could not replace the
+  program (is its folder writable?)", which hid the cause. UI scenario `update_install_failure_named` (a non-empty folder where
+  `<program>.old` should go).
+- The toolbar: the update button disappeared below a window width of 760 px (found on Hyprland, where tiled windows get narrow). Now it
+  never disappears: the label is "Check for update" from 700 px and "Update" below, the statistics text is drawn only if it does not touch
+  the button (or the version text, which appears from 920 px), and the window has a minimum width of 480 px (`SetWindowMinSize`;
+  File ... Help end at x=342). Checked by screenshots at 1280, 900, 760, 700 and 500 px.

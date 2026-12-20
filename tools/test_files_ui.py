@@ -235,7 +235,7 @@ def fake_release(files, tag="v9.9.9", slow=False):
 def install_scenario(name, case):
     """The wizard downloads a new program from a local server and installs it over a dummy program (UMLEC_INSTALL_TARGET: never a real one).
     case: "ok" (download, check, install, restart), "aside" (the same the Windows way: the old program is renamed aside, the new one is started as a
-    new process), "bad_sum" (damaged download), "cancel" (Cancel during the download), "read_only" (folder not writable)."""
+    new process), "blocked" (the Windows way, but the step "move the program aside" fails: the wizard names the step and the system's reason), "bad_sum" (damaged download), "cancel" (Cancel during the download), "read_only" (folder not writable)."""
     import hashlib, stat
     d = os.path.join(SCR, name + "_aux"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     mark = os.path.join(d, "restarted.txt")
@@ -246,24 +246,29 @@ def install_scenario(name, case):
     folder = os.path.join(d, "bin"); os.makedirs(folder)
     target = os.path.join(folder, "umlec-target"); open(target, "w").write("OLD PROGRAM\n"); os.chmod(target, 0o755)
     if case == "read_only": os.chmod(folder, 0o555)
-    aside_env = {"UMLEC_INSTALL_ASIDE": "1", "UMLEC_RESTART_SPAWN": "1"} if case == "aside" else {}
+    aside_env = {"UMLEC_INSTALL_ASIDE": "1", "UMLEC_RESTART_SPAWN": "1"} if case in ("aside", "blocked") else {}
+    if case == "blocked":                                   # a non-empty folder where <program>.old should go: it can be neither removed nor replaced
+        os.makedirs(os.path.join(target + ".old", "x"))
     opener = os.path.join(d, "open.sh"); opened = os.path.join(d, "opened.txt")
     open(opener, "w").write('#!/bin/sh\necho "$1" > "%s"\n' % opened); os.chmod(opener, 0o755)
     env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % srv.server_address[1], "UMLEC_INSTALL_TARGET": target, "UMLEC_OPEN_CMD": opener, "UMLEC_NO_UPDATE_CHECK": ""}
     env.update(aside_env)
     BTN = "click 730 484"                                   # the main button of the wizard (right-aligned next to the second button)
     ok_script = ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2000", BTN, "wait 800", BTN, "wait 1500"]
-    script = {"ok": ok_script, "aside": ok_script,
+    script = {"ok": ok_script, "aside": ok_script, "blocked": ok_script[:7],
               "bad_sum": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2500"],
               "cancel": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 1000", "click 838 484", "wait 600"],
               "read_only": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 800"]}[case]
     def check(tmp, out, took):
         now = open(target).read() if os.path.exists(target) else None
-        left = [f for f in os.listdir(folder) if f != "umlec-target" and not (case == "aside" and f == "umlec-target.old")]
+        left = [f for f in os.listdir(folder) if f != "umlec-target" and not (case in ("aside", "blocked") and f == "umlec-target.old")]
         if case == "aside":
             oldp = target + ".old"
             ok = (open(target, "rb").read() == prog and os.path.exists(mark) and not left and os.path.exists(oldp) and open(oldp).read() == "OLD PROGRAM\n"
                   and happened(tmp, "update.install", "aside=1") and happened(tmp, "update.restart", "spawn"))
+        elif case == "blocked":
+            ok = (now == "OLD PROGRAM\n" and not left and not os.path.exists(mark) and happened(tmp, "update.download", "could not move the running program aside:")
+                  and not happened(tmp, "update.install", "ok"))
         elif case == "ok":
             ok = (open(target, "rb").read() == prog and os.stat(target).st_mode & stat.S_IXUSR and os.path.exists(mark) and not left
                   and happened(tmp, "update.download", "ready") and happened(tmp, "update.install", "ok") and happened(tmp, "update.restart", "exec"))
@@ -312,6 +317,7 @@ scenarios = {
  "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True, page="Latest release: v0.0.1 | It is older than the version you are running."),
  "update_installs_and_restarts": lambda: install_scenario("update_installs_and_restarts", "ok"),
  "update_installs_the_windows_way": lambda: install_scenario("update_installs_the_windows_way", "aside"),
+ "update_install_failure_named": lambda: install_scenario("update_install_failure_named", "blocked"),
  "update_old_file_removed": lambda: update_old_file_removed(),
  "update_curl_missing": lambda: update_without_curl(),
  "update_damaged_download": lambda: install_scenario("update_damaged_download", "bad_sum"),

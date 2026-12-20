@@ -20501,6 +20501,7 @@ static const unsigned char font_mono_bolditalic_ttf[23652] = {
 static const int font_mono_bolditalic_ttf_len = 23652;
                   /* "cUmlet Sans / Serif / Mono": Liberation subsets, SIL OFL 1.1 (see assets/) */
 
+#include <errno.h>
 #include <ctype.h>
 #include <signal.h>
 #include <math.h>
@@ -20512,7 +20513,7 @@ static const int font_mono_bolditalic_ttf_len = 23652;
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.7"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.8"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
@@ -24772,6 +24773,13 @@ static void dl_fail(const char *msg)
     TRACE("update.download", "failed why=%s", tq(msg));
     dirty = true;
 }
+/* a failure with the step and the system's own reason: "<step>: <reason>" (the reason is read FIRST, before anything else can change it) */
+static void dl_fail_why(const char *step, int err)
+{
+    char m[160];
+    snprintf(m, sizeof m, "%s: %s", step, strerror(err));
+    dl_fail(m);
+}
 static void dl_start(void)
 {
     dl_msg[0] = 0; dl_got = 0; dl_hash[0] = 0;
@@ -24822,14 +24830,14 @@ static void dl_install(void)
 {
     char old[1100];
 #if !defined(_WIN32)
-    if (chmod(dl_new, 0755) != 0) { dl_fail("could not make the new program executable"); return; }
+    if (chmod(dl_new, 0755) != 0) { dl_fail_why("could not make the new program executable", errno); return; }
 #endif
     if (inst_aside()) {                                           /* Windows: the running file is renamed aside, then the new one takes its place */
         snprintf(old, sizeof old, "%s.old", dl_target);
         remove(old);
-        if (rename(dl_target, old) != 0) { dl_fail("could not replace the program (is its folder writable?)"); return; }
-        if (rename(dl_new, dl_target) != 0) { rename(old, dl_target); dl_fail("could not replace the program (is its folder writable?)"); return; }
-    } else if (rename(dl_new, dl_target) != 0) { dl_fail("could not replace the program (is its folder writable?)"); return; }
+        if (rename(dl_target, old) != 0) { dl_fail_why("could not move the running program aside", errno); return; }
+        if (rename(dl_new, dl_target) != 0) { int e = errno; rename(old, dl_target); dl_fail_why("could not put the new program in place", e); return; }
+    } else if (rename(dl_new, dl_target) != 0) { dl_fail_why("could not replace the program", errno); return; }
     dl_state = DL_INSTALLED;
     TRACE("update.install", "ok target=%s aside=%d", tq(dl_target), inst_aside() ? 1 : 0);
     dirty = true;
@@ -25018,17 +25026,32 @@ static void upd_wizard_draw(int W, int H)
 /* The label is always the same (it says what the button DOES); the colour and the tooltip say what the check found. */
 #define UPD_LABEL "Check for update"
 /* the button at the right end of the toolbar, with the program's version at its left (when there is room: the statistics sit at the left) */
+/* The button never disappears: in a narrow window its label is shortened. The statistics text (left) and the version (beside the button) give way. */
+#define UPD_LABEL_SHORT "Update"
+#define UPD_MIN_W 480                                   /* the window cannot be made narrower: File ... Help (to x=342) and the button must fit */
+static const char *upd_label(int W) { return W >= 700 ? UPD_LABEL : UPD_LABEL_SHORT; }
+static Rectangle upd_rect(int W)
+{
+    float bw = text_w(upd_label(W), 18) + 24;
+    return (Rectangle){ (float)W - 8 - bw, 7, bw, 30 };
+}
+/* the x where the free room between the statistics text and the right end of the toolbar ends */
+static float upd_room_end(int W)
+{
+    float x = upd_rect(W).x;
+    if (W >= 920) x -= 12 + text_w(TextFormat("umlec v%s", UMLEC_VERSION), 16);
+    return x;
+}
 static void upd_button(int W, bool live)
 {
-    float bw = text_w(UPD_LABEL, 18) + 24;
-    Rectangle b = { (float)W - 8 - bw, 7, bw, 30 };
+    Rectangle b = upd_rect(W);
+    const char *label = upd_label(W);
     Color c = upd_state == UPD_CURRENT ? UPD_GREEN : upd_state == UPD_AVAILABLE ? UPD_RED : UPD_GRAY;
     bool hover = CheckCollisionPointRec(GetMousePosition(), b);
-    if (W < 760) return;
     if (hover && live) { c.r = (unsigned char)fminf(255, c.r + 25); c.g = (unsigned char)fminf(255, c.g + 25); c.b = (unsigned char)fminf(255, c.b + 25); }
     DrawRectangleRec(b, c);
     DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
-    text_draw(UPD_LABEL, (Vector2){ b.x + (b.width - text_w(UPD_LABEL, 18))/2, b.y + 5 }, 18, BLACK);
+    text_draw(label, (Vector2){ b.x + (b.width - text_w(label, 18))/2, b.y + 5 }, 18, BLACK);
     if (W >= 920) {
         const char *v = TextFormat("umlec v%s", UMLEC_VERSION);
         text_draw(v, (Vector2){ b.x - 12 - text_w(v, 16), 14 }, 16, DARKGRAY);
@@ -25619,6 +25642,7 @@ int main(int argc, char **argv)
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
     InitWindow(1280, 800, "umlec");
+    SetWindowMinSize(UPD_MIN_W, 360);
     if (!IsWindowReady()) {                        /* no OpenGL 3.3 (a virtual machine without a graphics driver, for example) */
         static const char *msg = "umlec cannot open its window: it needs OpenGL 3.3, and this computer or virtual machine does not offer it.\n"
                                  "On Windows in a virtual machine, put Mesa's opengl32.dll and libgallium_wgl.dll next to umlec.exe and set GALLIUM_DRIVER=llvmpipe.";
@@ -26144,8 +26168,10 @@ int main(int argc, char **argv)
             if (pu) { do_undo(GetTime()); title_dirty = true; }
             if (pr) { do_redo(GetTime()); title_dirty = true; }
         }
-        text_draw(TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps),
-                  (Vector2){ 356, 14 }, 16, DARKGRAY);
+        {
+            const char *st = TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps);
+            if (356 + text_w(st, 16) + 12 <= upd_room_end(W)) text_draw(st, (Vector2){ 356, 14 }, 16, DARKGRAY);     /* not over the button */
+        }
         if (GuiButton((Rectangle){ 280, 7, 62, 30 }, "Help")) { help_menu_open = !help_menu_open; file_menu_open = false; if (help_menu_open) TRACE("menu.open", "kind=help"); }
         {
             Rectangle dr = { (float)(W - PANEL_W + 10), (float)(TB_H + 6), (float)(PANEL_W - 20), 28 };
