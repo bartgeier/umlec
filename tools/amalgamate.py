@@ -159,6 +159,11 @@ def _x11_keychar_patches():
     return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
 
 PATCHES += _x11_keychar_patches()
+# Older Linux headers (Ubuntu 22.04, which the release is built on, for a program that also runs on older distributions) lack ABS_PROFILE.
+PATCHES += [
+    ("#include <linux/input-event-codes.h>\n",
+     "#include <linux/input-event-codes.h>\n#ifndef ABS_PROFILE   // [amalgam patch] missing in older kernel headers\n#define ABS_PROFILE 0x21\n#endif\n"),
+]
 # A picture (PNG) next to the text on the X11 clipboard, see amalgam_SetClipboardPNG().
 PATCHES += [
     ('RGFWDEF void RGFW_XHandleClipboardSelection(XEvent* event);\nvoid RGFW_XHandleClipboardSelection(XEvent* event) { RGFW_UNUSED(event);',
