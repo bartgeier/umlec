@@ -32,7 +32,7 @@
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.0"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.1"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
@@ -3843,7 +3843,7 @@ static UpdState upd_classify(const char *out, char *latest, size_t ln, char *why
     int code = nl ? atoi(nl + 1) : 0;
     latest[0] = 0; why[0] = 0;
     if (code == 200) {
-        if (json_tag(out, latest, ln)) return version_cmp(latest, UMLEC_VERSION) > 0 ? UPD_AVAILABLE : UPD_CURRENT;
+        if (json_tag(out, latest, ln)) return version_cmp(latest, UMLEC_VERSION) != 0 ? UPD_AVAILABLE : UPD_CURRENT;      /* a different release, newer OR older, is offered: GitHub's "Latest" decides */
         snprintf(why, wn, "GitHub answered without a version number");
         return UPD_OFFLINE;
     }
@@ -3873,7 +3873,7 @@ static void upd_text(char *buf, size_t n)
     case UPD_UNKNOWN:     snprintf(buf, n, "Not checked yet - click to look for a newer umlec"); break;
     case UPD_CHECKING:    snprintf(buf, n, "Checking for a newer umlec ..."); break;
     case UPD_CURRENT:     snprintf(buf, n, "umlec %s is up to date (newest release: %s)", UMLEC_VERSION, upd_latest); break;
-    case UPD_AVAILABLE:   snprintf(buf, n, "Newer version %s available (this is %s) - click for details", upd_latest, UMLEC_VERSION); break;
+    case UPD_AVAILABLE:   snprintf(buf, n, version_cmp(upd_latest, UMLEC_VERSION) < 0 ? "The current release is %s (this is %s, newer) - click for details" : "Newer version %s available (this is %s) - click for details", upd_latest, UMLEC_VERSION); break;
     case UPD_OFFLINE:     snprintf(buf, n, "Not connected: %s - click to try again", upd_why); break;
     case UPD_NO_RELEASE:  snprintf(buf, n, "umlec %s - no release is published on GitHub yet", UMLEC_VERSION); break;
     default:              snprintf(buf, n, "The update check is not available on this system yet"); break;
@@ -3986,8 +3986,13 @@ static void upd_wizard_draw(int W, int H)
         snprintf(t2, sizeof t2, "The newest release is %s.", upd_latest);
         main_b = "OK"; break;
     case UPD_AVAILABLE:
-        snprintf(t1, sizeof t1, "Version %s is available.", upd_latest);
-        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
+        if (version_cmp(upd_latest, UMLEC_VERSION) < 0) {          /* the marked release is OLDER than this program */
+            snprintf(t1, sizeof t1, "The current release is %s.", upd_latest);
+            snprintf(t2, sizeof t2, "You are using %s, which is newer.", UMLEC_VERSION);
+        } else {
+            snprintf(t1, sizeof t1, "Version %s is available.", upd_latest);
+            snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
+        }
         main_b = "Open download page"; cancel_b = "Cancel"; break;
     case UPD_OFFLINE:
         snprintf(t1, sizeof t1, "Could not look for a newer version:");

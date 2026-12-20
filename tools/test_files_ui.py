@@ -177,7 +177,8 @@ def fake_github(code, body, later=None):
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
-def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=False, opens=False, auto=False, later_tag=None):
+CUR = "v" + re.search(r'#define UMLEC_VERSION "([^"]+)"', open(os.path.join(ROOT, "src", "main_umlec.c")).read()).group(1)      # the version this program has
+def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, opens=False, auto=False, later_tag=None):
     """The update button: the check ends in `state`; `click`: no --check-updates, the check starts with a click on the button;
     `auto`: neither the flag nor a click, the program looks by itself at its start;
     `later_tag`: the server names this tag from its second answer on; `opens`: the button is clicked and then \"Open download page\" in the wizard
@@ -207,7 +208,7 @@ def update_scenario(name, state, code=200, tag="v0.1.0", online=True, click=Fals
         if srv: srv.shutdown()
 def update_wizard_closes():
     """The wizard of a current program: Escape closes it, and the toolbar works again afterwards (the Help menu opens the keyword table)."""
-    srv = fake_github(200, '{"tag_name":"v0.1.0"}')
+    srv = fake_github(200, '{"tag_name":"%s"}' % CUR)
     env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % srv.server_address[1]}
     def check(tmp, out, took): return (happened(tmp, "update.wizard", "open") and happened(tmp, "update.wizard", "close") and happened(tmp, "help.open"), "trace: %s" % [l for l in trace(tmp) if "update" in l or "help" in l])
     try: return run("update_wizard_closes", {}, FR, ["click 1222 22", "wait 1200", "key Escape", "wait 300", "click 311 22", "wait 400", "click 400 97", "wait 600"], check, extra_env=env)
@@ -224,7 +225,8 @@ scenarios = {
  "update_no_release": lambda: update_scenario("update_no_release", "no_release", code=404),
  "update_not_connected": lambda: update_scenario("update_not_connected", "offline", online=False),
  "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True),
- "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag="v0.1.0", later_tag="v9.9.9", auto=True, click=True),
+ "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag=CUR, later_tag="v9.9.9", auto=True, click=True),
+ "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True),
  "update_wizard_closes": lambda: update_wizard_closes(),
  "update_checks_at_start": lambda: update_scenario("update_checks_at_start", "available", tag="v9.9.9", auto=True),
  "update_off_switch": lambda: update_off_switch(),

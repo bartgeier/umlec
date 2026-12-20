@@ -27,10 +27,10 @@ APP_TEST(update, answer_becomes_state)
 {
     char latest[48], why[120];
     UpdState s;
-    s = upd_classify("{\"tag_name\":\"v0.1.0\"}\n200", latest, sizeof latest, why, sizeof why);
-    EXPECT_TRUE(s == UPD_CURRENT && !strcmp(latest, "v0.1.0"));                                    /* the same version: green */
-    s = upd_classify("{\"tag_name\":\"v0.0.9\"}\n200", latest, sizeof latest, why, sizeof why);
-    EXPECT_TRUE(s == UPD_CURRENT);                                                                 /* an older release is no update */
+    s = upd_classify("{\"tag_name\":\"v" UMLEC_VERSION "\"}\n200", latest, sizeof latest, why, sizeof why);
+    EXPECT_TRUE(s == UPD_CURRENT && !strcmp(latest, "v" UMLEC_VERSION));                                    /* the same version: green */
+    s = upd_classify("{\"tag_name\":\"v0.0.1\"}\n200", latest, sizeof latest, why, sizeof why);
+    EXPECT_TRUE(s == UPD_AVAILABLE && !strcmp(latest, "v0.0.1"));                                  /* an older release that GitHub marks as latest is offered too (downgrade) */
     s = upd_classify("{\"tag_name\":\"v9.0.0\"}\n200", latest, sizeof latest, why, sizeof why);
     EXPECT_TRUE(s == UPD_AVAILABLE && !strcmp(latest, "v9.0.0"));                                  /* newer: red */
     s = upd_classify("{\"message\":\"Not Found\"}\n404", latest, sizeof latest, why, sizeof why);

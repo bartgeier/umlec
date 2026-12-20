@@ -935,7 +935,7 @@ result in the status line; red -> open the release page in the browser; green ->
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
   than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
   own first line, or "curl: not found", is shown as the reason).
-- The version is `UMLEC_VERSION` (default "0.1.0"; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+- The version is `UMLEC_VERSION` (default "0.1.1", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
   `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
 - Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
 - Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
@@ -970,3 +970,10 @@ time / curl not installed) instead of curl's own text. Test hook `--update-wizar
 still applies to the automatic check only. UI scenarios: `update_click_asks_again` (a fake server whose answer changes from the second
 request on: current at start, available after the click), `update_wizard_closes` (Escape closes, the toolbar works again).
 Next steps (not done): download + progress + Cancel + SHA-256 check (needs `latest.json` in the release), then Install + restart.
+
+Rule change the same day (the user): the wizard offers the release GitHub marks as "Latest" whenever its version DIFFERS from this
+program's, newer or older. So moving the "Latest" mark (`gh release edit vX --latest`) to an older release makes a program offer the
+older one (a downgrade; the wizard says "The current release is X. You are using Y, which is newer."). Without it a test of the
+update path would need a new release every time. Side effect: a local build of an unreleased newer version shows red until the next
+release; the default `UMLEC_VERSION` is therefore bumped in the commit before a release is tagged. The tests take the expected
+version from the source (`CUR` in `tools/test_files_ui.py`, `UMLEC_VERSION` in `tests/test_update.inc`), so a bump breaks nothing.
