@@ -11,6 +11,11 @@ and aims to look and behave like it, without Java.
 umlec is written from UMLet's file format and its visible behaviour. It contains no UMLet source code.
 It is **not** made by the UMLet authors.
 
+## Download
+
+Ready-made programs for Linux (x86-64) and Windows are on the [releases page](https://github.com/bartgeier/umlec/releases).
+A downloaded Linux file is not executable yet: run `chmod +x umlec-linux-x86_64` once, then start it.
+
 ## Build and run
 
 **Quick way:** the single file `dist/umlec.c` contains everything. You only need a C compiler.
