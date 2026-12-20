@@ -4009,6 +4009,7 @@ extern int pclose(FILE *);
 static pthread_t upd_thread;
 static char upd_out[256*1024];
 static volatile int upd_done = 0;
+static int upd_asked = 0;                               /* counts the checks: part of the address that gets round GitHub's cache */
 static bool upd_url_ok(const char *u)                   /* it goes into a shell command line: only plain characters */
 {
     for (; *u; u++) if (*u == '\'' || *u == '\\' || *u == '`' || *u == '$' || *u == '\n' || *u == '\r' || *u == '"') return false;
@@ -4022,7 +4023,10 @@ static void *upd_worker(void *arg)
     size_t n = 0, got;
     (void)arg;
     if (!url || !*url || !upd_url_ok(url)) url = UPDATE_API;
-    snprintf(cmd, sizeof cmd, "curl -sS -m 10 -A 'umlec/%s' -H 'Accept: application/vnd.github+json' -w '\\n%%{http_code}' '%s' 2>&1", UMLEC_VERSION, url);
+    /* GitHub may answer from its cache for up to 60 s ("cache-control: max-age=60"): a release that was just marked "Latest" would not
+     * show yet. A different address every time (?t=...) is never in that cache. */
+    snprintf(cmd, sizeof cmd, "curl -sS -m 10 -A 'umlec/%s' -H 'Accept: application/vnd.github+json' -w '\\n%%{http_code}' '%s%ct=%ld-%d' 2>&1",
+             UMLEC_VERSION, url, strchr(url, '?') ? '&' : '?', (long)time(NULL), ++upd_asked);
     p = popen(cmd, "r");
     if (p) {
         while (n + 1 < sizeof upd_out && (got = fread(upd_out + n, 1, sizeof upd_out - 1 - n, p)) > 0) n += got;

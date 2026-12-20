@@ -1000,3 +1000,14 @@ The wizard's "Download" (Linux x86-64; elsewhere or when the program's folder is
   nothing installed, nothing left), `update_cancel_download` (a slow download is stopped, the partial file is gone),
   `update_folder_not_writable` (falls back to the download page).
 - Not done: Windows and macOS installation (macOS needs a signature), a signature check, release notes in the wizard, delta updates.
+
+## 56. GitHub answers from a cache for up to 60 seconds (2026-12-20)
+
+Found by the user: after an update the button was green; the user marked another release as "Latest" on GitHub; a click on the button
+said "up to date" (wrong), and a click a little later showed the new release. Not a bug of the click handling (it always asks again) but
+GitHub's cache: `curl -I https://api.github.com/repos/bartgeier/umlec/releases/latest` says `cache-control: public, max-age=60, s-maxage=60`,
+and two requests 3 s apart carried the SAME `date` header (a cached copy), while a request with a changing `?t=...` got a fresh one.
+Fix: the check asks for `<address>?t=<unix time>-<counter>` (`&` if the address has a query already), so no check is ever answered from
+that cache. Cost: every check counts against the unauthenticated limit of 60 requests per hour per IP address (a cached answer would
+probably not); one per start and one per click is far below that. The UI scenario `update_click_asks_again` checks that the fake server
+saw two different addresses.

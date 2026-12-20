@@ -166,15 +166,16 @@ def fake_github(code, body, later=None):
     """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL).
     `later`: the body from the second request on (a release that appears while the program runs)."""
     import http.server, threading
-    asked = [0]
+    asked = [0]; seen = []
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            asked[0] += 1
+            asked[0] += 1; seen.append(self.path)
             b = later if (later and asked[0] > 1) else body
             self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers()
             self.wfile.write(b.encode())
         def log_message(self, *a): pass
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    srv.seen = seen                                          # the addresses that were asked for
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 CUR = "v" + re.search(r'#define UMLEC_VERSION "([^"]+)"', open(os.path.join(ROOT, "src", "main_umlec.c")).read()).group(1)      # the version this program has
@@ -199,7 +200,7 @@ def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, op
     if opens: script = ["wait 1500", "click 1222 22", "wait 1500", "click 680 484", "wait 800"]       # the button, then "Open download page" in the wizard
     def check(tmp, out, took):
         ok = happened(tmp, "update.state", "state=" + state) and (not click or (happened(tmp, "update.start", "user=1") and happened(tmp, "update.wizard", "open"))) and (not auto or happened(tmp, "update.start", "user=0"))
-        if later_tag: ok = ok and happened(tmp, "update.state", "state=current") and happened(tmp, "update.wizard", "open")
+        if later_tag: ok = ok and happened(tmp, "update.state", "state=current") and happened(tmp, "update.wizard", "open") and len(srv.seen) >= 2 and len(set(srv.seen)) == len(srv.seen) and all("t=" in p for p in srv.seen)      # every check has an address of its own (GitHub caches 60 s)
         if opens: ok = ok and happened(tmp, "update.open") and os.path.exists(opened) and open(opened).read().strip() == "https://github.com/bartgeier/umlec/releases/latest"
         elif state != "unknown": ok = ok and not happened(tmp, "update.open")
         return ok, "trace: %s" % [l for l in trace(tmp) if "update" in l or "status" in l][-4:]
