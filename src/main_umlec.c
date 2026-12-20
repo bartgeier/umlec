@@ -3800,6 +3800,8 @@ static void help_draw(int W, int H)
  * dialog) and asks again, so what it says is never stale; for a newer version it offers the download page. Nothing is downloaded or
  * replaced yet. The check also starts with --check-updates, and by itself at every normal start unless --no-update-check; it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
  * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). Not on Windows yet. */
+/* The colours of the button; the wizard's coloured edge uses the same ones. */
+static const Color UPD_GREEN = { 120, 205, 120, 255 }, UPD_RED = { 235, 100, 100, 255 }, UPD_GRAY = { 200, 200, 200, 255 };
 #define UPDATE_API  "https://api.github.com/repos/bartgeier/umlec/releases/latest"
 #define UPDATE_PAGE "https://github.com/bartgeier/umlec/releases/latest"
 typedef enum { UPD_UNKNOWN, UPD_CHECKING, UPD_CURRENT, UPD_AVAILABLE, UPD_OFFLINE, UPD_NO_RELEASE, UPD_UNSUPPORTED } UpdState;
@@ -3867,20 +3869,6 @@ static const char *upd_state_name(void)
     static const char *const N[] = { "unknown", "checking", "current", "available", "offline", "no_release", "unsupported" };
     return N[upd_state];
 }
-/* one sentence for the tooltip and the status line */
-static void upd_text(char *buf, size_t n)
-{
-    switch (upd_state) {
-    case UPD_UNKNOWN:     snprintf(buf, n, "Not checked yet - click to look for a newer umlec"); break;
-    case UPD_CHECKING:    snprintf(buf, n, "Checking for a newer umlec ..."); break;
-    case UPD_CURRENT:     snprintf(buf, n, "umlec %s is up to date (newest release: %s)", UMLEC_VERSION, upd_latest); break;
-    case UPD_AVAILABLE:   snprintf(buf, n, version_cmp(upd_latest, UMLEC_VERSION) < 0 ? "The current release is %s (this is %s, newer) - click for details" : "Newer version %s available (this is %s) - click for details", upd_latest, UMLEC_VERSION); break;
-    case UPD_OFFLINE:     snprintf(buf, n, "Not connected: %s - click to try again", upd_why); break;
-    case UPD_NO_RELEASE:  snprintf(buf, n, "umlec %s - no release is published on GitHub yet", UMLEC_VERSION); break;
-    default:              snprintf(buf, n, "The update check is not available on this system yet"); break;
-    }
-}
-
 /* ---- the pieces of an installation that need no network (unit-tested) ---- */
 
 /* SHA-256 (FIPS 180-4): a downloaded file is only installed when it matches the checksum that is published with the release */
@@ -4271,11 +4259,12 @@ static void upd_wizard_draw(int W, int H)
     float bw = fminf(520.0f, (float)W - 40.0f), bh = 220, frac = -1;
     Rectangle box = { ((float)W - bw)/2, ((float)H - bh)/2, bw, bh };
     const char *main_b = NULL, *cancel_b = NULL;
-    char t1[200], t2[200];
+    char t1[200], t2[200], t3[120];
     Rectangle rc = { box.x + box.width - 12 - 100, box.y + bh - 48, 100, 34 }, rm = rc;
     bool main_hit = false, cancel_hit = false;
     int act = A_NONE;
-    t1[0] = t2[0] = 0;
+    Color edge = UPD_GRAY;                                           /* green = fine, red = something to do or wrong, gray = neutral */
+    t1[0] = t2[0] = t3[0] = 0;
     if (dl_state != DL_IDLE) {
         switch (dl_state) {
         case DL_SUMS: case DL_BIN:
@@ -4287,31 +4276,28 @@ static void upd_wizard_draw(int W, int H)
         case DL_READY:
             snprintf(t1, sizeof t1, "Version %s is downloaded and checked.", upd_latest);
             snprintf(t2, sizeof t2, "Install it now? (replaces this program)");
-            main_b = "Install"; act = A_INSTALL; cancel_b = "Cancel"; break;
+            edge = UPD_GREEN; main_b = "Install"; act = A_INSTALL; cancel_b = "Cancel"; break;
         case DL_INSTALLED:
             snprintf(t1, sizeof t1, "Version %s is installed.", upd_latest);
             snprintf(t2, sizeof t2, "Restart umlec to use it.");
-            main_b = "Restart now"; act = A_RESTART; cancel_b = "Later"; break;
+            edge = UPD_GREEN; main_b = "Restart now"; act = A_RESTART; cancel_b = "Later"; break;
         default:                                                  /* DL_FAILED */
             snprintf(t1, sizeof t1, "The update failed:");
             snprintf(t2, sizeof t2, "%.60s", dl_msg);
-            main_b = "Try again"; act = A_DOWNLOAD; cancel_b = "Close"; break;
+            edge = UPD_RED; main_b = "Try again"; act = A_DOWNLOAD; cancel_b = "Close"; break;
         }
     } else switch (upd_state) {
     case UPD_CURRENT:
-        snprintf(t1, sizeof t1, "umlec %s is up to date.", UMLEC_VERSION);
-        snprintf(t2, sizeof t2, "The newest release is %s.", upd_latest);
-        main_b = "OK"; act = A_CLOSE; break;
+        snprintf(t1, sizeof t1, "Latest release: %s", upd_latest);
+        snprintf(t2, sizeof t2, "You are up to date.");
+        edge = UPD_GREEN; main_b = "OK"; act = A_CLOSE; break;
     case UPD_AVAILABLE:
-        if (version_cmp(upd_latest, UMLEC_VERSION) < 0) {          /* the marked release is OLDER than this program */
-            snprintf(t1, sizeof t1, "The current release is %s.", upd_latest);
-            snprintf(t2, sizeof t2, "You are using %s, which is newer.", UMLEC_VERSION);
-        } else {
-            snprintf(t1, sizeof t1, "Version %s is available.", upd_latest);
-            snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
-        }
+        snprintf(t1, sizeof t1, "Latest release: %s", upd_latest);
+        snprintf(t2, sizeof t2, version_cmp(upd_latest, UMLEC_VERSION) < 0 ? "It is older than the version you are running."      /* the marked release is OLDER */
+                                                                          : "A newer version is available.");
+        edge = UPD_RED;
         if (dl_ok) { main_b = "Download"; act = A_DOWNLOAD; }
-        else { main_b = "Open download page"; act = A_PAGE; if (dl_note[0]) snprintf(t2, sizeof t2, "%.100s", dl_note); }
+        else { main_b = "Open download page"; act = A_PAGE; snprintf(t3, sizeof t3, "%.110s", dl_note); }
         cancel_b = "Cancel"; break;
     case UPD_OFFLINE:
         snprintf(t1, sizeof t1, "Could not look for a newer version:");
@@ -4319,7 +4305,6 @@ static void upd_wizard_draw(int W, int H)
         main_b = "Try again"; act = A_TRY; cancel_b = "Close"; break;
     case UPD_NO_RELEASE:
         snprintf(t1, sizeof t1, "No release is published on GitHub yet.");
-        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
         main_b = "OK"; act = A_CLOSE; break;
     case UPD_UNSUPPORTED:
         snprintf(t1, sizeof t1, "The update check is not available");
@@ -4327,7 +4312,6 @@ static void upd_wizard_draw(int W, int H)
         main_b = "OK"; act = A_CLOSE; break;
     default:                                                     /* unknown / checking */
         snprintf(t1, sizeof t1, "Looking for a newer version ...");
-        snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
         cancel_b = "Cancel"; break;
     }
     if (main_b) {
@@ -4338,11 +4322,18 @@ static void upd_wizard_draw(int W, int H)
     DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
     DrawRectangleRec(box, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(box, 1, (Color){ 90, 90, 90, 255 });
-    text_draw("Check for update", (Vector2){ box.x + 14, box.y + 10 }, 22, BLACK);
-    text_draw(t1, (Vector2){ box.x + 14, box.y + 56 }, 20, BLACK);
-    text_draw(t2, (Vector2){ box.x + 14, box.y + 88 }, 18, DARKGRAY);
+    DrawRectangle((int)box.x + 1, (int)box.y + 1, 9, (int)bh - 2, edge);           /* the coloured edge: the same colours as the button */
+    text_draw("Check for update", (Vector2){ box.x + 24, box.y + 10 }, 22, BLACK);
+    text_draw(t1, (Vector2){ box.x + 24, box.y + 56 }, 20, BLACK);
+    text_draw(t2, (Vector2){ box.x + 24, box.y + 88 }, 18, DARKGRAY);
+    if (t3[0]) text_draw(t3, (Vector2){ box.x + 24, box.y + 118 }, 16, DARKGRAY);
+    {   static char last[420];                                      /* what the page says, once per change (the tests read it) */
+        char now[420];
+        snprintf(now, sizeof now, "%s | %s", t1, t2);
+        if (strcmp(now, last)) { snprintf(last, sizeof last, "%s", now); TRACE("update.page", "%s", tq(now)); }
+    }
     if (dl_state == DL_SUMS || dl_state == DL_BIN) {              /* the progress bar */
-        Rectangle pb = { box.x + 14, box.y + 124, box.width - 28, 16 };
+        Rectangle pb = { box.x + 24, box.y + 124, box.width - 38, 16 };
         DrawRectangleRec(pb, (Color){ 225, 225, 225, 255 });
         if (frac >= 0) DrawRectangle((int)pb.x, (int)pb.y, (int)(pb.width*clampf(frac, 0, 1)), (int)pb.height, (Color){ 90, 160, 235, 255 });
         DrawRectangleLinesEx(pb, 1, (Color){ 110, 110, 110, 255 });
@@ -4364,29 +4355,23 @@ static void upd_wizard_draw(int W, int H)
 }
 /* The label is always the same (it says what the button DOES); the colour and the tooltip say what the check found. */
 #define UPD_LABEL "Check for update"
-/* the button at the right end of the toolbar, and its tooltip */
+/* the button at the right end of the toolbar, with the program's version at its left (when there is room: the statistics sit at the left) */
 static void upd_button(int W, bool live)
 {
     float bw = text_w(UPD_LABEL, 18) + 24;
     Rectangle b = { (float)W - 8 - bw, 7, bw, 30 };
-    Vector2 m = GetMousePosition();
-    bool hover = CheckCollisionPointRec(m, b);
-    Color c = upd_state == UPD_CURRENT ? (Color){ 120, 205, 120, 255 } : upd_state == UPD_AVAILABLE ? (Color){ 235, 100, 100, 255 } : (Color){ 200, 200, 200, 255 };
+    Color c = upd_state == UPD_CURRENT ? UPD_GREEN : upd_state == UPD_AVAILABLE ? UPD_RED : UPD_GRAY;
+    bool hover = CheckCollisionPointRec(GetMousePosition(), b);
     if (W < 760) return;
     if (hover && live) { c.r = (unsigned char)fminf(255, c.r + 25); c.g = (unsigned char)fminf(255, c.g + 25); c.b = (unsigned char)fminf(255, c.b + 25); }
     DrawRectangleRec(b, c);
     DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
     text_draw(UPD_LABEL, (Vector2){ b.x + (b.width - text_w(UPD_LABEL, 18))/2, b.y + 5 }, 18, BLACK);
-    if (hover) {
-        char t[260]; float tw, tx;
-        upd_text(t, sizeof t);
-        tw = text_w(t, 16) + 20; tx = fminf(b.x + b.width - tw, b.x);
-        if (tx < 4) tx = 4;
-        DrawRectangle((int)tx, (int)(b.y + b.height + 4), (int)tw, 26, (Color){ 255, 255, 225, 255 });
-        DrawRectangleLines((int)tx, (int)(b.y + b.height + 4), (int)tw, 26, (Color){ 110, 110, 110, 255 });
-        text_draw(t, (Vector2){ tx + 10, b.y + b.height + 8 }, 16, BLACK);
-        if (live && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) upd_click();
+    if (W >= 920) {
+        const char *v = TextFormat("umlec v%s", UMLEC_VERSION);
+        text_draw(v, (Vector2){ b.x - 12 - text_w(v, 16), 14 }, 16, DARKGRAY);
     }
+    if (hover && live && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) upd_click();
 }
 
 /* ------------------------------------------------------- right-click menu */

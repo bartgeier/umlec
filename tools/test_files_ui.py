@@ -179,10 +179,10 @@ def fake_github(code, body, later=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 CUR = "v" + re.search(r'#define UMLEC_VERSION "([^"]+)"', open(os.path.join(ROOT, "src", "main_umlec.c")).read()).group(1)      # the version this program has
-def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, opens=False, auto=False, later_tag=None):
+def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, opens=False, auto=False, later_tag=None, page=None):
     """The update button: the check ends in `state`; `click`: no --check-updates, the check starts with a click on the button;
     `auto`: neither the flag nor a click, the program looks by itself at its start;
-    `later_tag`: the server names this tag from its second answer on; `opens`: the button is clicked and then \"Open download page\" in the wizard
+    `page`: text the wizard must show (the program traces every page); `later_tag`: the server names this tag from its second answer on; `opens`: the button is clicked and then \"Open download page\" in the wizard
     (the browser command is replaced by a script)."""
     import socket
     body = '{"url":"x","tag_name":"%s","name":"%s"}' % (tag, tag) if code == 200 else '{"message":"Not Found"}'
@@ -200,6 +200,7 @@ def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, op
     if opens: script = ["wait 1500", "click 1222 22", "wait 1500", "click 680 484", "wait 800"]       # the button, then "Open download page" in the wizard
     def check(tmp, out, took):
         ok = happened(tmp, "update.state", "state=" + state) and (not click or (happened(tmp, "update.start", "user=1") and happened(tmp, "update.wizard", "open"))) and (not auto or happened(tmp, "update.start", "user=0"))
+        if page: ok = ok and happened(tmp, "update.page", page)
         if later_tag: ok = ok and happened(tmp, "update.state", "state=current") and happened(tmp, "update.wizard", "open") and len(srv.seen) >= 2 and len(set(srv.seen)) == len(srv.seen) and all("t=" in p for p in srv.seen)      # every check has an address of its own (GitHub caches 60 s)
         if opens: ok = ok and happened(tmp, "update.open") and os.path.exists(opened) and open(opened).read().strip() == "https://github.com/bartgeier/umlec/releases/latest"
         elif state != "unknown": ok = ok and not happened(tmp, "update.open")
@@ -284,12 +285,12 @@ def update_off_switch():
     finally: srv.shutdown()
 scenarios = {
  "update_current": lambda: update_scenario("update_current", "current"),
- "update_newer_opens_page": lambda: update_scenario("update_newer_opens_page", "available", tag="v9.9.9", opens=True),
+ "update_newer_opens_page": lambda: update_scenario("update_newer_opens_page", "available", tag="v9.9.9", opens=True, page="Latest release: v9.9.9 | A newer version is available."),
  "update_no_release": lambda: update_scenario("update_no_release", "no_release", code=404),
  "update_not_connected": lambda: update_scenario("update_not_connected", "offline", online=False),
- "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True),
+ "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True, page="Latest release: %s | You are up to date." % CUR),
  "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag=CUR, later_tag="v9.9.9", auto=True, click=True),
- "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True),
+ "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True, page="Latest release: v0.0.1 | It is older than the version you are running."),
  "update_installs_and_restarts": lambda: install_scenario("update_installs_and_restarts", "ok"),
  "update_damaged_download": lambda: install_scenario("update_damaged_download", "bad_sum"),
  "update_cancel_download": lambda: install_scenario("update_cancel_download", "cancel"),

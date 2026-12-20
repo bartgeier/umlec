@@ -1011,3 +1011,14 @@ Fix: the check asks for `<address>?t=<unix time>-<counter>` (`&` if the address 
 that cache. Cost: every check counts against the unauthenticated limit of 60 requests per hour per IP address (a cached answer would
 probably not); one per start and one per click is far below that. The UI scenario `update_click_asks_again` checks that the fake server
 saw two different addresses.
+
+## 57. Version beside the button, quieter wizard (2026-12-20)
+
+On the user's wish: the program's version is written at the left of the button (`umlec vX.Y.Z`, gray, only when the window is at least
+920 px wide; the statistics text at the left of the toolbar ends near x = 640 and must not be overlapped); the tooltip of section 52 is
+gone (colour + one click on the wizard say everything; what is lost: the reason for a gray button on hover). The wizard names only the
+target: "Latest release: vX" and one verdict line ("You are up to date." / "A newer version is available." / "It is older than the version
+you are running."), no longer the running version (it is beside the button). A 9 px edge at the left of the dialog is green (up to date,
+downloaded and checked, installed), red (a different release is the current one, failure) or gray (neutral: looking, no connection, no
+release yet, downloading), the same colours as the button; the words say the same, so colour is never the only carrier. The wizard traces
+every page it shows (`update.page`), so the scenarios check the texts.
