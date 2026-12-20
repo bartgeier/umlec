@@ -925,8 +925,11 @@ result in the status line; red -> open the release page in the browser; green ->
 - It only LOOKS. Nothing is downloaded or replaced (steps 2 and 3 of the plan: download with a SHA-256 check next to the program,
   then a real self-update; see the discussion of the per-system rules: Linux renames over the old file, Windows renames the running
   exe aside, macOS needs a signature).
-- Privacy: no automatic check. It starts on a click, or with `--check-updates` (at start). A check shows the IP address to GitHub
-  and nothing else is sent (the user agent is `umlec/<version>`).
+- Privacy (changed 2026-12-20, on the user's wish: first version checked only on a click): the check starts by itself at every normal
+  start, so the button is coloured without a click; a click checks again. A check shows the IP address to GitHub and nothing else is
+  sent (the user agent is `umlec/<version>`). Off switches: `--no-update-check`, or `UMLEC_NO_UPDATE_CHECK` set to a non-empty value
+  (the UI tests set it, so they never touch the network). `--check-updates` forces a check even then. No automatic check in the
+  `--shot`, `--bench` and `--export` modes (a network answer would change the picture). Still nothing is downloaded or replaced.
 - The check: the system's `curl` on a helper thread (`pthread` + `popen`), so the window never waits (10 s limit); the frame loop
   stays awake while it runs. GitHub's releases API `.../releases/latest` (public repo, no token; 60 anonymous requests per hour per
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer

@@ -6,7 +6,7 @@
  * additional_attributes).  Written from the file format and observable
  * behaviour only; no UMLet source code is used.
  *
- * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates]
+ * Usage: umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates] [--no-update-check]
  */
 #include "../amalgam/raylib_amalgam.h"
 #define RAYGUI_IMPLEMENTATION
@@ -3797,7 +3797,7 @@ static void help_draw(int W, int H)
  * A button in the toolbar says whether a newer umlec is published on GitHub: green = this is the newest, red = a newer release
  * exists (a click opens its download page in the browser), gray = not known (not checked yet, still checking, not connected, no
  * release yet). It only LOOKS: nothing is downloaded or replaced. The check starts when the button is clicked (or with
- * --check-updates); it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
+ * --check-updates, and by itself at every normal start unless --no-update-check); it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
  * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). Not on Windows yet. */
 #define UPDATE_API  "https://api.github.com/repos/bartgeier/umlec/releases/latest"
 #define UPDATE_PAGE "https://github.com/bartgeier/umlec/releases/latest"
@@ -4512,7 +4512,7 @@ int main(int argc, char **argv)
     float export_scale = 1.0f;
     int shot_frame = 4;
     int max_frames = 0, frames = 0, a;
-    bool bench = false, check_updates = false;
+    bool bench = false, check_updates = false, no_update_check = false;
     float bench_zoom = 0, view_x = 0, view_y = 0, view_z = 1;
     bool view_set = false;
     int W, H;
@@ -4570,6 +4570,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
         else if (!strcmp(argv[a], "--check-updates")) check_updates = true;
+        else if (!strcmp(argv[a], "--no-update-check")) no_update_check = true;
         else if (!strcmp(argv[a], "--zoom") && a + 1 < argc) bench_zoom = (float)atof(argv[++a]);
         else if (!strcmp(argv[a], "--trace") && a + 1 < argc) {
             const char *tp = argv[++a];
@@ -4594,7 +4595,11 @@ int main(int argc, char **argv)
         return 1;
     }
     SetExitKey(KEY_NULL);
-    if (check_updates) upd_start(false);
+    {   /* the button looks by itself at every normal start; not in the picture / benchmark / export modes, not with --no-update-check,
+           not when UMLEC_NO_UPDATE_CHECK is set (the tests); --check-updates always looks */
+        const char *off = getenv("UMLEC_NO_UPDATE_CHECK");
+        if (check_updates || (!no_update_check && !(off && off[0]) && !shot && !bench && !export_cli)) upd_start(false);
+    }
     SetTargetFPS(bench ? 0 : 60);
     GuiSetStyle(DEFAULT, TEXT_SIZE, 20);
     GuiSetFont(font_at(20));                       /* raygui widgets use the embedded font too */
