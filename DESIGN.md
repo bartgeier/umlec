@@ -935,7 +935,7 @@ result in the status line; red -> open the release page in the browser; green ->
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
   than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
   own first line, or "curl: not found", is shown as the reason).
-- The version is `UMLEC_VERSION` (default "0.1.9", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+- The version is `UMLEC_VERSION` (default "0.1.10", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
   `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
 - Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
 - Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
@@ -1054,6 +1054,9 @@ four small functions (`amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill
   program (is its folder writable?)", which hid the cause. UI scenario `update_install_failure_named` (a non-empty folder where
   `<program>.old` should go).
 - The toolbar: the update button disappeared below a window width of 760 px (found on Hyprland, where tiled windows get narrow). Now it
-  never disappears: the label is "Check for update" from 700 px and "Update" below, the statistics text is drawn only if it does not touch
-  the button, and the version text `umlec vX.Y.Z` is shown whenever it fits between the statistics text and the button (it used to need 920 px), and the window has a minimum width of 480 px (`SetWindowMinSize`;
-  File ... Help end at x=342). Checked by screenshots at 1280, 900, 760, 700 and 500 px.
+  never disappears. As the window gets narrower the toolbar gives up, in this order (`tb_layout`, one function that statistics, version and
+  button all ask): 1. everything (statistics, `umlec vX.Y.Z`, "Check for update"); 2. the button gets smaller ("Update"); 3. the version
+  goes; 4. the statistics go. The statistics width is rounded up to 20 px so that changing numbers do not make the layout flicker.
+  The window has a minimum width of 480 px (`SetWindowMinSize`; File ... Help end at x=342). Checked by screenshots at nine widths
+  (1280 ... 480 px); the user's own screenshots of the first version showed that the order matters ("button smaller, then version, then
+  statistics").

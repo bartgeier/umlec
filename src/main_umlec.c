@@ -33,7 +33,7 @@
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.9"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.10"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
@@ -4549,27 +4549,49 @@ static void upd_wizard_draw(int W, int H)
 /* The button never disappears: in a narrow window its label is shortened. The statistics text (left) and the version (beside the button) give way. */
 #define UPD_LABEL_SHORT "Update"
 #define UPD_MIN_W 480                                   /* the window cannot be made narrower: File ... Help (to x=342) and the button must fit */
-static const char *upd_label(int W) { return W >= 700 ? UPD_LABEL : UPD_LABEL_SHORT; }
+static int shown_fps = 0;                          /* the frame rate shown in the toolbar (updated while the program is active) */
+static const char *tb_stats(void) { return TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps); }
+static float upd_bw(bool shortl) { return text_w(shortl ? UPD_LABEL_SHORT : UPD_LABEL, 18) + 24; }
+/* What the toolbar shows when the window gets narrower, in this order (the least important goes first):
+ *   1. everything: statistics, version, "Check for update"   2. the button gets smaller ("Update")   3. the version goes   4. the statistics go.
+ * The statistics width is rounded up to 20 px so that a changing number does not make the layout flicker. */
+static void tb_layout(int W, bool *shortl, bool *ver, bool *stats)
+{
+    float sx = 356 + 20.0f*ceilf(text_w(tb_stats(), 16)/20.0f);               /* where the statistics text ends */
+    float vw = 12 + text_w(TextFormat("umlec v%s", UMLEC_VERSION), 16);
+    float bl = (float)W - 8 - upd_bw(false), bs = (float)W - 8 - upd_bw(true);   /* the left edge of the long / the short button */
+    *shortl = false; *ver = true; *stats = true;
+    if (bl - vw >= sx + 16) return;
+    *shortl = true;
+    if (bs - vw >= sx + 16) return;
+    *ver = false;
+    if (bs >= sx + 12) return;
+    *stats = false;
+}
 static Rectangle upd_rect(int W)
 {
-    float bw = text_w(upd_label(W), 18) + 24;
+    bool s, v, t;
+    float bw;
+    tb_layout(W, &s, &v, &t);
+    bw = upd_bw(s);
     return (Rectangle){ (float)W - 8 - bw, 7, bw, 30 };
 }
-static float tb_text_end = 350;                  /* the right end of what the toolbar shows at the left (the statistics text), set when it is drawn */
 static void upd_button(int W, bool live)
 {
+    bool shortl, ver, stats;
     Rectangle b = upd_rect(W);
-    const char *label = upd_label(W);
+    const char *label;
+    tb_layout(W, &shortl, &ver, &stats);
+    label = shortl ? UPD_LABEL_SHORT : UPD_LABEL;
     Color c = upd_state == UPD_CURRENT ? UPD_GREEN : upd_state == UPD_AVAILABLE ? UPD_RED : UPD_GRAY;
     bool hover = CheckCollisionPointRec(GetMousePosition(), b);
     if (hover && live) { c.r = (unsigned char)fminf(255, c.r + 25); c.g = (unsigned char)fminf(255, c.g + 25); c.b = (unsigned char)fminf(255, c.b + 25); }
     DrawRectangleRec(b, c);
     DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
     text_draw(label, (Vector2){ b.x + (b.width - text_w(label, 18))/2, b.y + 5 }, 18, BLACK);
-    {   /* the version, when there is room between the statistics text and the button */
+    if (ver) {
         const char *v = TextFormat("umlec v%s", UMLEC_VERSION);
-        float vx = b.x - 12 - text_w(v, 16);
-        if (vx >= tb_text_end + 16) text_draw(v, (Vector2){ vx, 14 }, 16, DARKGRAY);
+        text_draw(v, (Vector2){ b.x - 12 - text_w(v, 16), 14 }, 16, DARKGRAY);
     }
     if (hover && live && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) upd_click();
 }
@@ -5101,7 +5123,7 @@ int main(int argc, char **argv)
     bool idle_ok;                                     /* idle mode: stop redrawing when nothing happens */
     double last_activity = 0;
     Vector2 prev_m = { -1, -1 };
-    int shown_fps = 0, keys_prev = 0;
+    int keys_prev = 0;
     bool woke_early = false;
     double stranded_since = 0, stranded_looked = 0;
     long frames_drawn = 0, idle_waits = 0, idle_early = 0;
@@ -5684,9 +5706,9 @@ int main(int argc, char **argv)
             if (pr) { do_redo(GetTime()); title_dirty = true; }
         }
         {
-            const char *st = TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps);
-            if (356 + text_w(st, 16) + 12 <= upd_rect(W).x) { text_draw(st, (Vector2){ 356, 14 }, 16, DARKGRAY); tb_text_end = 356 + text_w(st, 16); }   /* not over the button */
-            else tb_text_end = 350;
+            bool shortl, ver, stats;
+            tb_layout(W, &shortl, &ver, &stats);
+            if (stats) text_draw(tb_stats(), (Vector2){ 356, 14 }, 16, DARKGRAY);
         }
         if (GuiButton((Rectangle){ 280, 7, 62, 30 }, "Help")) { help_menu_open = !help_menu_open; file_menu_open = false; if (help_menu_open) TRACE("menu.open", "kind=help"); }
         {
