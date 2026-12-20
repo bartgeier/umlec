@@ -159,6 +159,53 @@ def _x11_keychar_patches():
     return [(_RGFW_FALLBACK_OLD, _RGFW_FALLBACK_NEW), (_RGFW_ANCHOR, helper + "\n" + _RGFW_ANCHOR)]
 
 PATCHES += _x11_keychar_patches()
+# Windows only: a child process (the update wizard runs curl.exe, hidden) and the program's own path. The application is compiled
+# BEFORE windows.h is included (its names clash with raylib's), so these few Win32 calls live here; elsewhere it uses fork / exec itself.
+PATCHES += [
+    ("// [amalgam patch] An error message for the user: a message box on Windows",
+     """// [amalgam patch] Child processes and the program's own path (Windows only; the application declares them itself).
+#if defined(_WIN32)
+void *amalgam_ProcStart(const char *cmdline);
+int amalgam_ProcPoll(void *h, int *code);
+void amalgam_ProcKill(void *h);
+int amalgam_ExePath(char *buf, int n);
+void *amalgam_ProcStart(const char *cmdline)            // no console window; NULL if the program could not be started
+{
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    char *cl = _strdup(cmdline);                         // CreateProcess may write into the command line
+    void *h = NULL;
+    if (!cl) return NULL;
+    memset(&si, 0, sizeof si); si.cb = sizeof si;
+    memset(&pi, 0, sizeof pi);
+    if (CreateProcessA(NULL, cl, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); h = (void *)pi.hProcess; }
+    free(cl);
+    return h;
+}
+int amalgam_ProcPoll(void *h, int *code)                 // 0 = still running; 1 = finished (the handle is closed, *code is the exit code)
+{
+    DWORD c = 0;
+    if (WaitForSingleObject((HANDLE)h, 0) == WAIT_TIMEOUT) return 0;
+    if (!GetExitCodeProcess((HANDLE)h, &c)) c = 1;
+    *code = (int)c;
+    CloseHandle((HANDLE)h);
+    return 1;
+}
+void amalgam_ProcKill(void *h)
+{
+    TerminateProcess((HANDLE)h, 1);
+    WaitForSingleObject((HANDLE)h, 2000);
+    CloseHandle((HANDLE)h);
+}
+int amalgam_ExePath(char *buf, int n)                    // the full path of the running program
+{
+    DWORD k = GetModuleFileNameA(NULL, buf, (DWORD)n);
+    return k > 0 && k < (DWORD)n;
+}
+#endif
+
+// [amalgam patch] An error message for the user: a message box on Windows"""),
+]
 # Older MinGW-w64 (Ubuntu 22.04) has no playsoundapi.h; it only keeps a Windows name from clashing, so it is optional.
 PATCHES += [
     ("#include <windows.h>\n#include <playsoundapi.h>\n",

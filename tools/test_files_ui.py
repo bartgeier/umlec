@@ -234,7 +234,8 @@ def fake_release(files, tag="v9.9.9", slow=False):
     return srv
 def install_scenario(name, case):
     """The wizard downloads a new program from a local server and installs it over a dummy program (UMLEC_INSTALL_TARGET: never a real one).
-    case: "ok" (download, check, install, restart), "bad_sum" (damaged download), "cancel" (Cancel during the download), "read_only" (folder not writable)."""
+    case: "ok" (download, check, install, restart), "aside" (the same the Windows way: the old program is renamed aside, the new one is started as a
+    new process), "bad_sum" (damaged download), "cancel" (Cancel during the download), "read_only" (folder not writable)."""
     import hashlib, stat
     d = os.path.join(SCR, name + "_aux"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     mark = os.path.join(d, "restarted.txt")
@@ -245,18 +246,25 @@ def install_scenario(name, case):
     folder = os.path.join(d, "bin"); os.makedirs(folder)
     target = os.path.join(folder, "umlec-target"); open(target, "w").write("OLD PROGRAM\n"); os.chmod(target, 0o755)
     if case == "read_only": os.chmod(folder, 0o555)
+    aside_env = {"UMLEC_INSTALL_ASIDE": "1", "UMLEC_RESTART_SPAWN": "1"} if case == "aside" else {}
     opener = os.path.join(d, "open.sh"); opened = os.path.join(d, "opened.txt")
     open(opener, "w").write('#!/bin/sh\necho "$1" > "%s"\n' % opened); os.chmod(opener, 0o755)
     env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % srv.server_address[1], "UMLEC_INSTALL_TARGET": target, "UMLEC_OPEN_CMD": opener, "UMLEC_NO_UPDATE_CHECK": ""}
+    env.update(aside_env)
     BTN = "click 730 484"                                   # the main button of the wizard (right-aligned next to the second button)
-    script = {"ok": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2000", BTN, "wait 800", BTN, "wait 1500"],
+    ok_script = ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2000", BTN, "wait 800", BTN, "wait 1500"]
+    script = {"ok": ok_script, "aside": ok_script,
               "bad_sum": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2500"],
               "cancel": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 1000", "click 838 484", "wait 600"],
               "read_only": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 800"]}[case]
     def check(tmp, out, took):
         now = open(target).read() if os.path.exists(target) else None
-        left = [f for f in os.listdir(folder) if f != "umlec-target"]
-        if case == "ok":
+        left = [f for f in os.listdir(folder) if f != "umlec-target" and not (case == "aside" and f == "umlec-target.old")]
+        if case == "aside":
+            oldp = target + ".old"
+            ok = (open(target, "rb").read() == prog and os.path.exists(mark) and not left and os.path.exists(oldp) and open(oldp).read() == "OLD PROGRAM\n"
+                  and happened(tmp, "update.install", "aside=1") and happened(tmp, "update.restart", "spawn"))
+        elif case == "ok":
             ok = (open(target, "rb").read() == prog and os.stat(target).st_mode & stat.S_IXUSR and os.path.exists(mark) and not left
                   and happened(tmp, "update.download", "ready") and happened(tmp, "update.install", "ok") and happened(tmp, "update.restart", "exec"))
         elif case == "bad_sum":
@@ -270,6 +278,17 @@ def install_scenario(name, case):
     finally:
         srv.shutdown()
         if case == "read_only": os.chmod(folder, 0o755)
+def update_old_file_removed():
+    """The program that the last update renamed aside (<program>.old) is deleted at the next start of the new program (Windows: it cannot be
+    deleted while it runs)."""
+    d = os.path.join(SCR, "update_old_file_removed_aux"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    target = os.path.join(d, "umlec-target"); open(target, "w").write("NEW\n"); open(target + ".old", "w").write("OLD\n")
+    env = {"UMLEC_INSTALL_TARGET": target, "UMLEC_INSTALL_ASIDE": "1"}
+    return run("update_old_file_removed", {}, FR, ["wait 800"], lambda tmp, out, took: (not os.path.exists(target + ".old") and os.path.exists(target) and happened(tmp, "update.cleanup", "removed="), "files %s, trace: %s" % (os.listdir(d), [l for l in trace(tmp) if "update" in l])), extra_env=env)
+def update_without_curl():
+    """No curl on the system: the wizard says so in plain words (the program is looked for in PATH)."""
+    d = os.path.join(SCR, "update_without_curl_aux"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    return run("update_without_curl", {}, "--check-updates " + FR, ["wait 1200"], lambda tmp, out, took: (happened(tmp, "update.state", "state=offline") and happened(tmp, "update.state", "curl is not installed"), "trace: %s" % [l for l in trace(tmp) if "update" in l]), extra_env={"PATH": d})
 def update_wizard_closes():
     """The wizard of a current program: Escape closes it, and the toolbar works again afterwards (the Help menu opens the keyword table)."""
     srv = fake_github(200, '{"tag_name":"%s"}' % CUR)
@@ -292,6 +311,9 @@ scenarios = {
  "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag=CUR, later_tag="v9.9.9", auto=True, click=True),
  "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True, page="Latest release: v0.0.1 | It is older than the version you are running."),
  "update_installs_and_restarts": lambda: install_scenario("update_installs_and_restarts", "ok"),
+ "update_installs_the_windows_way": lambda: install_scenario("update_installs_the_windows_way", "aside"),
+ "update_old_file_removed": lambda: update_old_file_removed(),
+ "update_curl_missing": lambda: update_without_curl(),
  "update_damaged_download": lambda: install_scenario("update_damaged_download", "bad_sum"),
  "update_cancel_download": lambda: install_scenario("update_cancel_download", "cancel"),
  "update_folder_not_writable": lambda: install_scenario("update_folder_not_writable", "read_only"),

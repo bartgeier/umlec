@@ -1022,3 +1022,26 @@ you are running."), no longer the running version (it is beside the button). A 9
 downloaded and checked, installed), red (a different release is the current one, failure) or gray (neutral: looking, no connection, no
 release yet, downloading), the same colours as the button; the words say the same, so colour is never the only carrier. The wizard traces
 every page it shows (`update.page`), so the scenarios check the texts.
+
+## 58. Update check and installation on Windows (2026-12-20)
+
+Windows 10 / 11 ship `curl.exe`, so the SAME code as on Linux does the work: curl as a child process, no shell, no WinHTTP. Only three
+functions differ (`proc_spawn` / `proc_poll` / `proc_kill`: `fork` + `execvp` on POSIX, `CreateProcessA` without a console window in the
+amalgamation on Windows; the application is compiled before `windows.h` and cannot include it). The Windows part of the amalgamation is
+four small functions (`amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill`, `amalgam_ExePath`).
+- The CHECK now also runs this way on Linux (it used a thread and `popen`): `curl -D <headers> -o <body>`, the temporary files in
+  `$UMLEC_TMP / $XDG_RUNTIME_DIR / $TMPDIR / %TEMP%`, the HTTP status from the last status line at the START of a line (`http_status`;
+  found by the UI tests: `Server: BaseHTTP/0.6` contains "HTTP/"), curl's exit code for "no connection" (6, 7), "too slow" (28), "not
+  found" (127 / spawn failed). A check that is still running at exit is killed and its files removed (`upd_cleanup`).
+- INSTALL: Linux renames the new file over the running one; Windows cannot, but may rename the running file ASIDE: `<program>.old`
+  is removed, `<program>` is renamed to it, `<program>.new` is renamed to `<program>` (rolled back if the second rename fails). The
+  new program deletes `<program>.old` at its start (`dl_cleanup_old`; tried at every start, it fails quietly while the old process
+  still runs). RESTART: Linux `execv`; Windows starts the new file as a new process with the same arguments, then ends.
+- "Is the folder writable?" is tried for real (`dir_writable` makes and removes a small file), which also covers permissions.
+- "Open download page" on Windows uses raylib's `OpenURL`.
+- Test hooks that make Linux behave like Windows: `UMLEC_INSTALL_ASIDE` (rename aside), `UMLEC_RESTART_SPAWN` (start a new process),
+  `UMLEC_TMP` (temporary folder). So the Windows way is tested on Linux by the scenarios `update_installs_the_windows_way` and
+  `update_old_file_removed`; `update_curl_missing` (PATH without curl). Unit tests: `windows_command_line` (quoting as
+  CommandLineToArgvW reads it), `folder_of_a_path` (both separator kinds), `http_status_of_the_headers`.
+- NOT tested on a real Windows when this was written (no Wine here): `CreateProcessA` / `GetModuleFileNameA` / renaming a running exe,
+  curl.exe's behaviour, antivirus / SmartScreen reactions. A test in the Windows VM with two releases is needed.

@@ -3799,7 +3799,7 @@ static void help_draw(int W, int H)
  * exists, gray = not known (not checked yet, still checking, not connected, no release yet). A click always opens the wizard (a
  * dialog) and asks again, so what it says is never stale; for a newer version it offers the download page. Nothing is downloaded or
  * replaced yet. The check also starts with --check-updates, and by itself at every normal start unless --no-update-check; it asks GitHub's releases API through the system's `curl` on a helper thread, so the window never waits.
- * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). Not on Windows yet. */
+ * UMLEC_UPDATE_URL and UMLEC_OPEN_CMD replace the address and the browser command (for the tests). */
 /* The colours of the button; the wizard's coloured edge uses the same ones. */
 static const Color UPD_GREEN = { 120, 205, 120, 255 }, UPD_RED = { 235, 100, 100, 255 }, UPD_GRAY = { 200, 200, 200, 255 };
 #define UPDATE_API  "https://api.github.com/repos/bartgeier/umlec/releases/latest"
@@ -3990,73 +3990,195 @@ static bool sums_find(const char *sums, const char *name, char hex[65])
     return false;
 }
 
-#if !defined(_WIN32)
-#include <pthread.h>
-extern FILE *popen(const char *, const char *);          /* POSIX; strict C99 headers do not declare them */
-extern int pclose(FILE *);
-static pthread_t upd_thread;
-static char upd_out[256*1024];
-static volatile int upd_done = 0;
-static int upd_asked = 0;                               /* counts the checks: part of the address that gets round GitHub's cache */
-static bool upd_url_ok(const char *u)                   /* it goes into a shell command line: only plain characters */
+/* ---- child processes: curl does all the network work (Linux, macOS and Windows 10+ have it), as a child process without a shell ----
+ * The same code runs on every system; only the three proc_* functions differ (fork / exec, or CreateProcess in the amalgamation). */
+#define MAYBE_UNUSED __attribute__((unused))
+typedef intptr_t ProcH;                                       /* a process id (POSIX) or a process HANDLE (Windows); 0 = none */
+static int upd_asked = 0;                                     /* counts the checks: part of the address that gets round GitHub's cache */
+
+/* a Windows command line from an argument list, quoted the way CommandLineToArgvW reads it back (unit-tested; only Windows uses it) */
+static bool win_cmdline(char *const argv[], char *out, size_t n) MAYBE_UNUSED;
+static bool win_cmdline(char *const argv[], char *out, size_t n)
 {
-    for (; *u; u++) if (*u == '\'' || *u == '\\' || *u == '`' || *u == '$' || *u == '\n' || *u == '\r' || *u == '"') return false;
+    size_t o = 0;
+    int i, k;
+#define WPUT(c) do { if (o + 1 >= n) return false; out[o++] = (c); } while (0)
+    for (i = 0; argv[i]; i++) {
+        const char *a = argv[i];
+        bool q = !*a || strpbrk(a, " \t\"") != NULL;
+        if (i) WPUT(' ');
+        if (q) WPUT('"');
+        while (*a) {
+            int bs = 0;
+            while (*a == '\\') { bs++; a++; }
+            if (!*a) { for (k = 0; k < bs * (q ? 2 : 1); k++) WPUT('\\'); break; }       /* before the closing quote: doubled */
+            if (*a == '"') { for (k = 0; k < bs * 2 + 1; k++) WPUT('\\'); WPUT('"'); }
+            else { for (k = 0; k < bs; k++) WPUT('\\'); WPUT(*a); }
+            a++;
+        }
+        if (q) WPUT('"');
+    }
+    out[o] = 0;
+#undef WPUT
     return true;
 }
-static void *upd_worker(void *arg)
+#if defined(_WIN32)
+#define CURL_EXE "curl.exe"
+#define PSEP "\\"
+extern void *amalgam_ProcStart(const char *cmdline);          /* the amalgamation (it can include windows.h) */
+extern int amalgam_ProcPoll(void *h, int *code);
+extern void amalgam_ProcKill(void *h);
+extern int amalgam_ExePath(char *buf, int n);
+static ProcH proc_spawn(char *const argv[]) { char cl[4096]; return win_cmdline(argv, cl, sizeof cl) ? (ProcH)amalgam_ProcStart(cl) : 0; }
+static int proc_poll(ProcH p, int *code) { return amalgam_ProcPoll((void *)p, code); }          /* 0 running, 1 finished */
+static void proc_kill(ProcH p) { amalgam_ProcKill((void *)p); }
+#else
+#define CURL_EXE "curl"
+#define PSEP "/"
+extern int fork(void);                                          /* POSIX; strict C99 headers do not declare them */
+extern int execv(const char *, char *const[]);
+extern int execvp(const char *, char *const[]);
+extern int waitpid(int, int *, int);
+extern int kill(int, int);
+extern long readlink(const char *, char *, size_t);
+extern int chmod(const char *, unsigned int);
+extern void _exit(int);
+static ProcH proc_spawn(char *const argv[])
 {
-    char cmd[700];
-    const char *url = getenv("UMLEC_UPDATE_URL");
-    FILE *p;
-    size_t n = 0, got;
-    (void)arg;
-    if (!url || !*url || !upd_url_ok(url)) url = UPDATE_API;
-    /* GitHub may answer from its cache for up to 60 s ("cache-control: max-age=60"): a release that was just marked "Latest" would not
-     * show yet. A different address every time (?t=...) is never in that cache. */
-    snprintf(cmd, sizeof cmd, "curl -sS -m 10 -A 'umlec/%s' -H 'Accept: application/vnd.github+json' -w '\\n%%{http_code}' '%s%ct=%ld-%d' 2>&1",
-             UMLEC_VERSION, url, strchr(url, '?') ? '&' : '?', (long)time(NULL), ++upd_asked);
-    p = popen(cmd, "r");
-    if (p) {
-        while (n + 1 < sizeof upd_out && (got = fread(upd_out + n, 1, sizeof upd_out - 1 - n, p)) > 0) n += got;
-        pclose(p);
-    }
-    upd_out[n] = 0;
-    __atomic_store_n(&upd_done, 1, __ATOMIC_RELEASE);
-    return NULL;
+    int pid = fork();
+    if (pid == 0) { execvp(argv[0], argv); _exit(127); }          /* 127: the program could not be started */
+    return pid > 0 ? (ProcH)pid : 0;
 }
+static int proc_poll(ProcH p, int *code)
+{
+    int st = 0, r = waitpid((int)p, &st, 1);                      /* WNOHANG */
+    if (r == 0) return 0;
+    *code = r < 0 ? 1 : (st & 0x7f) ? 128 + (st & 0x7f) : (st >> 8) & 0xff;
+    return 1;
+}
+static void proc_kill(ProcH p) { int st; kill((int)p, 15); waitpid((int)p, &st, 0); }
 #endif
-static void upd_start(bool user)
+
+/* the folder of a path (the separators are a parameter so that both kinds can be tested); false if there is no folder part */
+static bool path_dir_seps(const char *p, char *dir, size_t n, const char *seps)
+{
+    const char *cut = NULL, *q;
+    size_t k;
+    for (q = p; *q; q++) if (strchr(seps, *q)) cut = q;
+    if (!cut) return false;
+    k = (size_t)(cut - p);
+    if (k == 0) k = 1;                                            /* "/file": the folder is "/" */
+    if (k >= n) return false;
+    memcpy(dir, p, k); dir[k] = 0;
+    return true;
+}
+static bool path_dir(const char *p, char *dir, size_t n)
 {
 #if defined(_WIN32)
-    (void)user;
-    upd_state = UPD_UNSUPPORTED;
+    return path_dir_seps(p, dir, n, "/\\");
 #else
+    return path_dir_seps(p, dir, n, "/");
+#endif
+}
+static bool file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) fclose(f); return f != NULL; }
+static size_t read_file(const char *p, char *buf, size_t cap)
+{
+    FILE *f = fopen(p, "rb");
+    size_t n;
+    if (!f) { buf[0] = 0; return 0; }
+    n = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return n;
+}
+static const char *tmp_dir(void)
+{
+    static const char *const V[] = { "UMLEC_TMP", "XDG_RUNTIME_DIR", "TMPDIR", "TEMP", "TMP" };
+    unsigned i;
+    for (i = 0; i < sizeof V/sizeof V[0]; i++) { const char *d = getenv(V[i]); if (d && *d) return d; }
+    return "/tmp";
+}
+/* an empty file with a name that did not exist yet, in the temporary folder */
+static bool tmp_file(const char *ext, char *out, size_t n)
+{
+    int k;
+    for (k = 0; k < 20; k++) {
+        FILE *f;
+        snprintf(out, n, "%s%sumlec-%ld-%d.%s", tmp_dir(), PSEP, (long)time(NULL), ++upd_asked, ext);
+        if (file_exists(out)) continue;
+        f = fopen(out, "wb");
+        if (!f) return false;
+        fclose(f);
+        return true;
+    }
+    return false;
+}
+
+/* the HTTP status in the headers that curl wrote (-D): the LAST status line counts (redirects, "100 Continue"); 0 if there is none.
+ * A status line STARTS a line: "Server: BaseHTTP/0.6" contains "HTTP/" as well. */
+static int http_status(const char *head)
+{
+    const char *line;
+    int http = 0;
+    for (line = head; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+        if (!strncmp(line, "HTTP/", 5) && strchr(line, ' ')) http = atoi(strchr(line, ' ') + 1);
+    return http;
+}
+
+/* ---- the check ---- */
+static char upd_out[256*1024];                                /* curl's answer: the body, a newline and the HTTP code (see upd_classify) */
+static ProcH upd_proc = 0;
+static char upd_hdr[1100], upd_body[1100];
+static void upd_start(bool user)
+{
+    const char *url = getenv("UMLEC_UPDATE_URL");
+    char full[700], ua[48];
+    char *av[16];
+    int i = 0;
     if (upd_state == UPD_CHECKING) return;
-    __atomic_store_n(&upd_done, 0, __ATOMIC_RELEASE);
-    upd_out[0] = 0;
-    if (pthread_create(&upd_thread, NULL, upd_worker, NULL) != 0) {
-        upd_state = UPD_OFFLINE; snprintf(upd_why, sizeof upd_why, "the check could not be started");
+    if (!url || !*url) url = UPDATE_API;
+    /* GitHub may answer from its cache for up to 60 s ("cache-control: max-age=60"): a release that was just marked "Latest" would not
+     * show yet. A different address every time (?t=...) is never in that cache. */
+    snprintf(full, sizeof full, "%s%ct=%ld-%d", url, strchr(url, '?') ? '&' : '?', (long)time(NULL), ++upd_asked);
+    snprintf(ua, sizeof ua, "umlec/%s", UMLEC_VERSION);
+    if (!tmp_file("hdr", upd_hdr, sizeof upd_hdr) || !tmp_file("json", upd_body, sizeof upd_body)) {
+        remove(upd_hdr);
+        upd_state = UPD_OFFLINE; snprintf(upd_why, sizeof upd_why, "no temporary file could be made");
+        return;
+    }
+    av[i++] = CURL_EXE; av[i++] = "-sS"; av[i++] = "-m"; av[i++] = "10"; av[i++] = "-A"; av[i++] = ua;
+    av[i++] = "-H"; av[i++] = "Accept: application/vnd.github+json"; av[i++] = "-D"; av[i++] = upd_hdr; av[i++] = "-o"; av[i++] = upd_body;
+    av[i++] = full; av[i] = NULL;
+    upd_proc = proc_spawn(av);
+    if (!upd_proc) {
+        remove(upd_hdr); remove(upd_body);
+        upd_state = UPD_OFFLINE; snprintf(upd_why, sizeof upd_why, "the program curl is not installed");
         return;
     }
     upd_state = UPD_CHECKING;
     TRACE("update.start", "user=%d", user ? 1 : 0);
-#endif
 }
-/* ---- the installation: download -> check -> install -> restart (Linux x86-64 so far; elsewhere the wizard opens the download page) ----
- * The program's own file is replaced by a rename: the new file is written next to it (<program>.new) and renamed over it, which Linux
- * allows while the program runs. curl runs as a child process (no shell), so Cancel really stops it; the progress is the size of
+
+/* ---- the installation: download -> check -> install -> restart (Linux and Windows, x86-64; elsewhere the wizard opens the download page) ----
+ * The program's own file is replaced by a rename: the new file is written next to it (<program>.new). Linux allows to rename over the
+ * file of a running program; Windows does not, but it allows to rename the running file ASIDE (<program>.old, deleted at the next start)
+ * and the new one takes its place. curl runs as a child process (no shell), so Cancel really stops it; the progress is the size of
  * the half-written file. Nothing is installed unless its SHA-256 equals the one in the release's SHA256SUMS (that protects against a
- * damaged download, not against a release that was tampered with on GitHub itself). UMLEC_INSTALL_TARGET replaces the program's own
- * path (the tests must never replace a real program). */
+ * damaged download, not against a release that was tampered with on GitHub itself).
+ * Test hooks (Linux behaving like Windows, so that the Windows way is tested here): UMLEC_INSTALL_TARGET replaces the program's own path
+ * (the tests must never replace a real program), UMLEC_INSTALL_ASIDE = rename aside, UMLEC_RESTART_SPAWN = start the new program as a
+ * new process instead of exec. */
 #if defined(__linux__) && defined(__x86_64__)
 #define UPD_ASSET "umlec-linux-x86_64"
+#elif defined(_WIN32) && defined(__x86_64__)
+#define UPD_ASSET "umlec-windows-x86_64.exe"
 #endif
 typedef enum { DL_IDLE, DL_SUMS, DL_BIN, DL_READY, DL_INSTALLED, DL_FAILED } DlState;
 static DlState dl_state = DL_IDLE;
 static bool dl_ok = false;                       /* this release has a file for this system and the program's folder can be written */
 static char dl_bin_url[420], dl_sums_url[420], dl_target[1024], dl_new[1040], dl_sums[1040], dl_msg[160], dl_note[120], dl_hash[65];
 static long dl_size = 0, dl_got = 0;
-static int dl_pid = 0;
+static ProcH dl_proc = 0;
 #define UPD_RELEASE_URL "https://github.com/bartgeier/umlec/releases/download/"
 static bool upd_url_allowed(const char *u)
 {
@@ -4066,34 +4188,70 @@ static bool upd_url_allowed(const char *u)
     if (!strncmp(u, UPD_RELEASE_URL, strlen(UPD_RELEASE_URL))) return true;
     return hook && *hook && !strncmp(u, "http://127.0.0.1:", 17);                      /* the tests' own little server */
 }
+static bool hook_set(const char *name) { const char *e = getenv(name); return e && *e; }
+static bool inst_aside(void)  { return hook_set("UMLEC_INSTALL_ASIDE")  || (
+#if defined(_WIN32)
+    true
+#else
+    false
+#endif
+    ); }
+static bool restart_spawn(void) { return hook_set("UMLEC_RESTART_SPAWN") || (
+#if defined(_WIN32)
+    true
+#else
+    false
+#endif
+    ); }
 #if defined(UPD_ASSET)
-extern int fork(void);                                                    /* POSIX; strict C99 headers do not declare them */
-extern int execv(const char *, char *const[]);
-extern int execvp(const char *, char *const[]);
-extern int waitpid(int, int *, int);
-extern int kill(int, int);
-extern int access(const char *, int);
-extern long readlink(const char *, char *, size_t);
-extern int chmod(const char *, unsigned int);
-extern void _exit(int);
-static bool dl_find_target(void)
+/* the path of the program that is replaced: the running one (or the test hook), and the names next to it */
+static bool dl_own_path(void)
 {
     const char *o = getenv("UMLEC_INSTALL_TARGET");
-    char dir[1024], *sl;
     if (o && *o) snprintf(dl_target, sizeof dl_target, "%s", o);
     else {
+#if defined(_WIN32)
+        if (!amalgam_ExePath(dl_target, sizeof dl_target)) return false;
+#else
         long n = readlink("/proc/self/exe", dl_target, sizeof dl_target - 1);
         if (n <= 0) return false;
         dl_target[n] = 0;
+#endif
     }
-    snprintf(dir, sizeof dir, "%s", dl_target);
-    sl = strrchr(dir, '/');
-    if (!sl) return false;
-    if (sl == dir) sl[1] = 0; else *sl = 0;
-    if (access(dir, 2) != 0) { snprintf(dl_note, sizeof dl_note, "umlec cannot replace itself here: its folder is not writable."); return false; }
     snprintf(dl_new, sizeof dl_new, "%s.new", dl_target);
     snprintf(dl_sums, sizeof dl_sums, "%s.sums", dl_target);
     return true;
+}
+/* can a file be made in this folder? (tried for real: it also covers permissions and read-only folders) */
+static bool dir_writable(const char *dir)
+{
+    char f[1100];
+    FILE *fp;
+    int k;
+    for (k = 0; k < 20; k++) {
+        snprintf(f, sizeof f, "%s%s.umlec-write-test-%d", dir, PSEP, k);
+        if (file_exists(f)) continue;
+        fp = fopen(f, "wb");
+        if (!fp) return false;
+        fclose(fp); remove(f);
+        return true;
+    }
+    return false;
+}
+static bool dl_find_target(void)
+{
+    char dir[1024];
+    if (!dl_own_path() || !path_dir(dl_target, dir, sizeof dir)) return false;
+    if (!dir_writable(dir)) { snprintf(dl_note, sizeof dl_note, "umlec cannot replace itself here: its folder is not writable."); return false; }
+    return true;
+}
+/* at the start: a program that was renamed aside by the last update is not needed any more */
+static void dl_cleanup_old(void)
+{
+    char old[1100];
+    if (!inst_aside() || !dl_own_path()) return;
+    snprintf(old, sizeof old, "%s.old", dl_target);
+    if (remove(old) == 0) TRACE("update.cleanup", "removed=%s", tq(old));
 }
 /* GitHub's answer for a newer release: is there a file for this system, and may it be installed? */
 static void dl_prepare(const char *body)
@@ -4105,20 +4263,18 @@ static void dl_prepare(const char *body)
     if (!upd_url_allowed(dl_bin_url) || !upd_url_allowed(dl_sums_url)) return;
     dl_ok = dl_find_target();
 }
-static int dl_spawn(const char *url, const char *out)
+static ProcH dl_spawn(const char *url, const char *out)
 {
     const char *hook = getenv("UMLEC_UPDATE_URL");
     char ua[48], *av[20];
-    int i = 0, pid;
+    int i = 0;
     snprintf(ua, sizeof ua, "umlec/%s", UMLEC_VERSION);
-    av[i++] = "curl"; av[i++] = "-sS"; av[i++] = "-f"; av[i++] = "-L";
+    av[i++] = CURL_EXE; av[i++] = "-sS"; av[i++] = "-f"; av[i++] = "-L";
     av[i++] = "--proto"; av[i++] = (hook && *hook) ? "=http,https" : "=https";
     av[i++] = "--proto-redir"; av[i++] = (hook && *hook) ? "=http,https" : "=https";
     av[i++] = "-m"; av[i++] = "900"; av[i++] = "-A"; av[i++] = ua;
     av[i++] = "-o"; av[i++] = (char *)out; av[i++] = (char *)url; av[i] = NULL;
-    pid = fork();
-    if (pid == 0) { execvp("curl", av); _exit(127); }
-    return pid;
+    return proc_spawn(av);
 }
 static long dl_file_size(const char *p)
 {
@@ -4140,8 +4296,8 @@ static void dl_start(void)
 {
     dl_msg[0] = 0; dl_got = 0; dl_hash[0] = 0;
     remove(dl_new); remove(dl_sums);
-    dl_pid = dl_spawn(dl_sums_url, dl_sums);
-    if (dl_pid <= 0) { dl_pid = 0; dl_fail("could not start curl"); return; }
+    dl_proc = dl_spawn(dl_sums_url, dl_sums);
+    if (!dl_proc) { dl_fail("the program curl is not installed"); return; }
     dl_state = DL_SUMS;
     TRACE("update.download", "start file=%s", tq(UPD_ASSET));
     dirty = true;
@@ -4149,27 +4305,23 @@ static void dl_start(void)
 /* every frame: follow the child process, and take the next step when it has finished */
 static void dl_poll(void)
 {
-    int st = 0, r;
+    int code = 0;
     if (dl_state != DL_SUMS && dl_state != DL_BIN) return;
-    r = waitpid(dl_pid, &st, 1);                                              /* WNOHANG */
-    if (r == 0) {
+    if (!proc_poll(dl_proc, &code)) {
         if (dl_state == DL_BIN) { long g = dl_file_size(dl_new); if (g != dl_got) { dl_got = g; dirty = true; } }
         return;
     }
-    dl_pid = 0;
-    if (r < 0 || (st & 0x7f) != 0 || ((st >> 8) & 0xff) != 0) {
-        dl_fail(((st >> 8) & 0xff) == 127 ? "curl is not installed" : dl_state == DL_SUMS ? "the checksum file could not be downloaded" : "the download failed");
+    dl_proc = 0;
+    if (code != 0) {
+        dl_fail(code == 127 ? "the program curl is not installed" : dl_state == DL_SUMS ? "the checksum file could not be downloaded" : "the download failed");
         return;
     }
     if (dl_state == DL_SUMS) {
         char text[16384];
-        FILE *f = fopen(dl_sums, "rb");
-        size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0;
-        if (f) fclose(f);
-        text[n] = 0;
+        read_file(dl_sums, text, sizeof text);
         if (!sums_find(text, UPD_ASSET, dl_hash)) { dl_fail("the release has no checksum for this file"); return; }
-        dl_pid = dl_spawn(dl_bin_url, dl_new);
-        if (dl_pid <= 0) { dl_pid = 0; dl_fail("could not start curl"); return; }
+        dl_proc = dl_spawn(dl_bin_url, dl_new);
+        if (!dl_proc) { dl_fail("the program curl is not installed"); return; }
         dl_state = DL_BIN; dl_got = 0;
     } else {
         char hex[65];
@@ -4183,18 +4335,28 @@ static void dl_poll(void)
 /* Cancel / close: stop a running download and delete what it left (an installed update stays installed) */
 static void dl_cancel(void)
 {
-    if (dl_pid > 0) { int st; kill(dl_pid, 15); waitpid(dl_pid, &st, 0); dl_pid = 0; }
+    if (dl_proc) { proc_kill(dl_proc); dl_proc = 0; }
     if (dl_state != DL_INSTALLED && dl_state != DL_IDLE) { remove(dl_new); remove(dl_sums); dl_state = DL_IDLE; TRACE("update.download", "cancelled"); }
 }
 static void dl_install(void)
 {
-    if (chmod(dl_new, 0755) != 0 || rename(dl_new, dl_target) != 0) { dl_fail("could not replace the program"); return; }
+    char old[1100];
+#if !defined(_WIN32)
+    if (chmod(dl_new, 0755) != 0) { dl_fail("could not make the new program executable"); return; }
+#endif
+    if (inst_aside()) {                                           /* Windows: the running file is renamed aside, then the new one takes its place */
+        snprintf(old, sizeof old, "%s.old", dl_target);
+        remove(old);
+        if (rename(dl_target, old) != 0) { dl_fail("could not replace the program (is its folder writable?)"); return; }
+        if (rename(dl_new, dl_target) != 0) { rename(old, dl_target); dl_fail("could not replace the program (is its folder writable?)"); return; }
+    } else if (rename(dl_new, dl_target) != 0) { dl_fail("could not replace the program (is its folder writable?)"); return; }
     dl_state = DL_INSTALLED;
-    TRACE("update.install", "ok target=%s", tq(dl_target));
+    TRACE("update.install", "ok target=%s aside=%d", tq(dl_target), inst_aside() ? 1 : 0);
     dirty = true;
 }
 #else
 static void dl_prepare(const char *body) { (void)body; dl_ok = false; }
+static void dl_cleanup_old(void) {}
 static void dl_start(void) {}
 static void dl_poll(void) {}
 static void dl_cancel(void) {}
@@ -4208,36 +4370,56 @@ static void dl_restart(void)
     request_action(AFTER_QUIT, NULL);
 }
 
-/* every frame: pick up the result of the helper thread */
+/* every frame: pick up the result of the check */
 static void upd_poll(void)
 {
-#if !defined(_WIN32)
-    if (upd_state == UPD_CHECKING && __atomic_load_n(&upd_done, __ATOMIC_ACQUIRE)) {
-        pthread_join(upd_thread, NULL);
+    int code = 0;
+    if (upd_state == UPD_CHECKING && proc_poll(upd_proc, &code)) {
+        char head[2048];
+        int http;
+        size_t n;
+        upd_proc = 0;
+        read_file(upd_hdr, head, sizeof head);
+        http = http_status(head);
+        n = read_file(upd_body, upd_out, sizeof upd_out - 16);
+        remove(upd_hdr); remove(upd_body);
+        if (code == 0 && http > 0) snprintf(upd_out + n, 16, "\n%d", http);
+        else if (code == 127) snprintf(upd_out, sizeof upd_out, "sh: curl: not found");
+        else if (code == 6 || code == 7 || code == 28) snprintf(upd_out, sizeof upd_out, "curl: (%d) failed", code);
+        else snprintf(upd_out, sizeof upd_out, "curl failed (code %d)", code);
         upd_state = upd_classify(upd_out, upd_latest, sizeof upd_latest, upd_why, sizeof upd_why);
         if (upd_state == UPD_AVAILABLE) dl_prepare(upd_out); else dl_ok = false;
         TRACE("update.state", "state=%s latest=%s why=%s", upd_state_name(), tq(upd_latest), tq(upd_why));
         dirty = true;
     }
-#endif
+}
+/* the program ends: nothing may be left behind */
+static void upd_cleanup(void)
+{
+    if (upd_proc) { proc_kill(upd_proc); upd_proc = 0; remove(upd_hdr); remove(upd_body); }
+    dl_cancel();
 }
 static void upd_open_page(void)
 {
-#if !defined(_WIN32)
-    const char *o = getenv("UMLEC_OPEN_CMD");
-    char cmd[700];
-    if (!o || !*o) {
-#if defined(__APPLE__)
-        o = "open";
-#else
-        o = "xdg-open";
-#endif
-    }
-    snprintf(cmd, sizeof cmd, "%s '%s' >/dev/null 2>&1 &", o, UPDATE_PAGE);
     TRACE("update.open", "url=%s", tq(UPDATE_PAGE));
-    if (system(cmd) != 0) set_status("could not start the web browser");
+#if defined(_WIN32)
+    OpenURL(UPDATE_PAGE);
+#else
+    {   const char *o = getenv("UMLEC_OPEN_CMD");
+        char cmd[700];
+        if (!o || !*o) {
+#if defined(__APPLE__)
+            o = "open";
+#else
+            o = "xdg-open";
+#endif
+        }
+        snprintf(cmd, sizeof cmd, "%s '%s' >/dev/null 2>&1 &", o, UPDATE_PAGE);
+        if (system(cmd) != 0) set_status("could not start the web browser");
+    }
 #endif
 }
+
 /* a click on the button opens the wizard and asks again (a check that is already running is not started twice) */
 static void upd_click(void)
 {
@@ -4965,6 +5147,7 @@ int main(int argc, char **argv)
         return 1;
     }
     SetExitKey(KEY_NULL);
+    dl_cleanup_old();                              /* a program renamed aside by the last update is deleted now */
     {   /* the button looks by itself at every normal start; not in the picture / benchmark / export modes, not with --no-update-check,
            not when UMLEC_NO_UPDATE_CHECK is set (the tests); --check-updates always looks */
         const char *off = getenv("UMLEC_NO_UPDATE_CHECK");
@@ -5542,14 +5725,25 @@ int main(int argc, char **argv)
         fprintf(stderr, "events: keys=%d clicks=%d\n", stat_keys, stat_clicks);
     }
     UnloadRenderTexture(rt);
+    upd_cleanup();
     clear_all();
     free(E);
     CloseWindow();
 #if defined(UPD_ASSET)
     if (restart_wanted && quit_now && dl_state == DL_INSTALLED) {      /* an update was installed: the new program takes over */
-        TRACE("update.restart", "exec target=%s", tq(dl_target));
+        TRACE("update.restart", "%s target=%s", restart_spawn() ? "spawn" : "exec", tq(dl_target));
         if (trace_f) fflush(trace_f);
-        execv(dl_target, argv);
+        if (restart_spawn()) {                                          /* Windows: a new process with the same arguments, then this one ends */
+            char *av[64];
+            int i, n = 0;
+            av[n++] = dl_target;
+            for (i = 1; i < argc && n < 62; i++) av[n++] = argv[i];
+            av[n] = NULL;
+            proc_spawn(av);
+        }
+#if !defined(_WIN32)
+        else execv(dl_target, argv);
+#endif
     }
 #endif
     return 0;

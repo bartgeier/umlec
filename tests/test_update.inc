@@ -131,3 +131,42 @@ APP_TEST(update, checksum_of_a_name)
     EXPECT_TRUE(!sums_find("zz16bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015adzz  a\n", "a", hex));   /* not hex digits */
     EXPECT_TRUE(!sums_find("", "a", hex));
 }
+
+APP_TEST(update, http_status_of_the_headers)
+{
+    EXPECT_TRUE(http_status("HTTP/1.0 200 OK\r\nServer: BaseHTTP/0.6 Python/3.14\r\nContent-Length: 5\r\n\r\n") == 200);   /* "BaseHTTP/" is not a status line */
+    EXPECT_TRUE(http_status("HTTP/2 404 \r\ncontent-type: x\r\n\r\n") == 404);
+    EXPECT_TRUE(http_status("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 301 Moved\r\nLocation: y\r\n\r\nHTTP/2 200\r\n\r\n") == 200);   /* the last one counts */
+    EXPECT_TRUE(http_status("") == 0);
+    EXPECT_TRUE(http_status("garbage\nHTTP/ \n") == 0);
+}
+
+APP_TEST(update, windows_command_line)
+{
+    char out[300];
+    char *a1[] = { "curl.exe", "-A", "umlec/0.1.6", "-o", "C:\\Users\\me\\AppData\\Local\\Temp\\x.json", NULL };
+    char *a2[] = { "curl.exe", "-H", "Accept: application/vnd.github+json", "-o", "C:\\Users\\Jane Doe\\x y.exe", NULL };
+    char *a3[] = { "p", "say \"hi\"", "", "dir with space\\", "back\\\\\"q", NULL };
+    char *a4[] = { NULL };
+    EXPECT_TRUE(win_cmdline(a1, out, sizeof out));
+    EXPECT_STREQ(out, "curl.exe -A umlec/0.1.6 -o C:\\Users\\me\\AppData\\Local\\Temp\\x.json");                   /* plain words stay plain */
+    EXPECT_TRUE(win_cmdline(a2, out, sizeof out));
+    EXPECT_STREQ(out, "curl.exe -H \"Accept: application/vnd.github+json\" -o \"C:\\Users\\Jane Doe\\x y.exe\"");   /* blanks: quotes */
+    EXPECT_TRUE(win_cmdline(a3, out, sizeof out));
+    EXPECT_STREQ(out, "p \"say \\\"hi\\\"\" \"\" \"dir with space\\\\\" \"back\\\\\\\\\\\"q\"");                           /* quotes escaped, backslashes before them doubled */
+    EXPECT_TRUE(win_cmdline(a4, out, sizeof out));
+    EXPECT_STREQ(out, "");
+    EXPECT_TRUE(!win_cmdline(a2, out, 20));                                                                        /* too small: refused, not cut */
+}
+
+APP_TEST(update, folder_of_a_path)
+{
+    char d[100];
+    EXPECT_TRUE(path_dir_seps("/home/me/bin/umlec", d, sizeof d, "/") && !strcmp(d, "/home/me/bin"));
+    EXPECT_TRUE(path_dir_seps("/umlec", d, sizeof d, "/") && !strcmp(d, "/"));
+    EXPECT_TRUE(path_dir_seps("C:\\Tools\\umlec.exe", d, sizeof d, "/\\") && !strcmp(d, "C:\\Tools"));
+    EXPECT_TRUE(path_dir_seps("C:/Tools\\sub/umlec.exe", d, sizeof d, "/\\") && !strcmp(d, "C:/Tools\\sub"));     /* the LAST separator of either kind */
+    EXPECT_TRUE(!path_dir_seps("umlec", d, sizeof d, "/\\"));                                                    /* no folder part */
+    EXPECT_TRUE(!path_dir_seps("/a/b/c/d", d, 4, "/"));                                                          /* too small */
+    EXPECT_TRUE(path_dir_seps("/a\\b/umlec", d, sizeof d, "/") && !strcmp(d, "/a\\b"));                         /* on Linux a backslash is a letter */
+}
