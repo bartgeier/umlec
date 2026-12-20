@@ -23371,6 +23371,7 @@ static void draw_panel(int W, int H)
 
 static int win_w = 1280, win_h = 800;      /* window size, updated every frame (needed to fit a new document) */
 static bool quit_now = false;              /* set when the program should exit */
+static bool restart_wanted = false;        /* after an update: start the new program when this one has quit (only set by the wizard's Restart) */
 /* Test runs only (--frames / --exit-save): SIGTERM ends the program the same way the frame limit does - without asking, writing
  * --exit-save - so a test script can stop it as soon as its last step is done. In normal use SIGTERM keeps its default. */
 static volatile sig_atomic_t stop_requested = 0;
@@ -24019,7 +24020,7 @@ static void file_command(int idx, double now)
     case 3: dlg_open(DLG_SAVE, AFTER_NONE, NULL); break;
     case 4: want_export = 1.0f; break;
     case 5: want_export = 2.0f; break;
-    case 6: request_action(AFTER_QUIT, NULL); break;
+    case 6: restart_wanted = false; request_action(AFTER_QUIT, NULL); break;
     default: break;
     }
 }
@@ -24360,6 +24361,127 @@ static void upd_text(char *buf, size_t n)
     }
 }
 
+/* ---- the pieces of an installation that need no network (unit-tested) ---- */
+
+/* SHA-256 (FIPS 180-4): a downloaded file is only installed when it matches the checksum that is published with the release */
+typedef struct { uint32_t h[8]; uint64_t len; unsigned char buf[64]; size_t n; } Sha256;
+static const uint32_t SHA_K[64] = {
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,
+    0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,
+    0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,
+    0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2 };
+static uint32_t rotr32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+static void sha_init(Sha256 *s)
+{
+    static const uint32_t H0[8] = { 0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19 };
+    memcpy(s->h, H0, sizeof H0); s->len = 0; s->n = 0;
+}
+static void sha_block(Sha256 *s, const unsigned char *p)
+{
+    uint32_t w[64], a, b, c, d, e, f, g, h;
+    int i;
+    for (i = 0; i < 16; i++) w[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) | ((uint32_t)p[4*i+2] << 8) | (uint32_t)p[4*i+3];
+    for (i = 16; i < 64; i++) {
+        uint32_t s0 = rotr32(w[i-15], 7) ^ rotr32(w[i-15], 18) ^ (w[i-15] >> 3);
+        uint32_t s1 = rotr32(w[i-2], 17) ^ rotr32(w[i-2], 19) ^ (w[i-2] >> 10);
+        w[i] = w[i-16] + s0 + w[i-7] + s1;
+    }
+    a = s->h[0]; b = s->h[1]; c = s->h[2]; d = s->h[3]; e = s->h[4]; f = s->h[5]; g = s->h[6]; h = s->h[7];
+    for (i = 0; i < 64; i++) {
+        uint32_t S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25), ch = (e & f) ^ (~e & g), t1 = h + S1 + ch + SHA_K[i] + w[i];
+        uint32_t S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = S0 + mj;
+        h = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+    }
+    s->h[0] += a; s->h[1] += b; s->h[2] += c; s->h[3] += d; s->h[4] += e; s->h[5] += f; s->h[6] += g; s->h[7] += h;
+}
+static void sha_update(Sha256 *s, const void *data, size_t n)
+{
+    const unsigned char *d = (const unsigned char *)data;
+    s->len += n;
+    while (n) {
+        size_t k = 64 - s->n;
+        if (k > n) k = n;
+        memcpy(s->buf + s->n, d, k); s->n += k; d += k; n -= k;
+        if (s->n == 64) { sha_block(s, s->buf); s->n = 0; }
+    }
+}
+static void sha_hex(Sha256 *s, char hex[65])
+{
+    static const char HX[] = "0123456789abcdef";
+    uint64_t bits = s->len * 8;
+    unsigned char pad = 0x80, zero = 0, L[8];
+    int i;
+    sha_update(s, &pad, 1);
+    while (s->n != 56) sha_update(s, &zero, 1);
+    for (i = 0; i < 8; i++) L[i] = (unsigned char)(bits >> (56 - 8*i));
+    sha_update(s, L, 8);
+    for (i = 0; i < 32; i++) { unsigned char v = (unsigned char)(s->h[i/4] >> (24 - 8*(i % 4))); hex[2*i] = HX[v >> 4]; hex[2*i+1] = HX[v & 15]; }
+    hex[64] = 0;
+}
+static bool sha256_file(const char *path, char hex[65])
+{
+    FILE *f = fopen(path, "rb");
+    Sha256 s;
+    unsigned char buf[16384];
+    size_t got;
+    if (!f) return false;
+    sha_init(&s);
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0) sha_update(&s, buf, got);
+    fclose(f);
+    sha_hex(&s, hex);
+    return true;
+}
+/* GitHub's answer lists the files of a release ("browser_download_url", and before it the "size"): the address of the file called
+ * `name` (and its size, 0 if unknown) */
+static bool json_asset(const char *body, const char *name, char *url, size_t un, long *size)
+{
+    char suffix[80];
+    const char *p = body;
+    size_t sl;
+    snprintf(suffix, sizeof suffix, "/%s", name);
+    sl = strlen(suffix);
+    while ((p = strstr(p, "\"browser_download_url\"")) != NULL) {
+        const char *q = p + 22, *e;
+        size_t n;
+        while (*q == ' ' || *q == ':' || *q == '\t') q++;
+        if (*q != '"') { p = q; continue; }
+        q++;
+        e = strchr(q, '"');
+        if (!e) return false;
+        n = (size_t)(e - q);
+        if (n > sl && n < un && !memcmp(e - sl, suffix, sl)) {
+            const char *s;
+            memcpy(url, q, n); url[n] = 0;
+            *size = 0;
+            for (s = p; s > body && p - s < 2000; s--)
+                if (!strncmp(s, "\"size\"", 6)) { const char *v = s + 6; while (*v == ' ' || *v == ':') v++; *size = atol(v); break; }
+            return true;
+        }
+        p = e;
+    }
+    return false;
+}
+/* a SHA256SUMS file ("<64 hex digits>  <name>" per line, as sha256sum writes it): the checksum of `name`, in lower case */
+static bool sums_find(const char *sums, const char *name, char hex[65])
+{
+    size_t nl = strlen(name);
+    const char *s = sums;
+    while (*s) {
+        const char *e = strchr(s, '\n');
+        size_t ll = e ? (size_t)(e - s) : strlen(s), i;
+        if (ll > 0 && s[ll-1] == '\r') ll--;
+        if (ll == 66 + nl && (s[64] == ' ') && (s[65] == ' ' || s[65] == '*') && !memcmp(s + 66, name, nl)) {
+            for (i = 0; i < 64 && isxdigit((unsigned char)s[i]); i++) hex[i] = (char)tolower((unsigned char)s[i]);
+            if (i == 64) { hex[64] = 0; return true; }
+        }
+        if (!e) break;
+        s = e + 1;
+    }
+    return false;
+}
+
 #if !defined(_WIN32)
 #include <pthread.h>
 extern FILE *popen(const char *, const char *);          /* POSIX; strict C99 headers do not declare them */
@@ -24408,6 +24530,172 @@ static void upd_start(bool user)
     TRACE("update.start", "user=%d", user ? 1 : 0);
 #endif
 }
+/* ---- the installation: download -> check -> install -> restart (Linux x86-64 so far; elsewhere the wizard opens the download page) ----
+ * The program's own file is replaced by a rename: the new file is written next to it (<program>.new) and renamed over it, which Linux
+ * allows while the program runs. curl runs as a child process (no shell), so Cancel really stops it; the progress is the size of
+ * the half-written file. Nothing is installed unless its SHA-256 equals the one in the release's SHA256SUMS (that protects against a
+ * damaged download, not against a release that was tampered with on GitHub itself). UMLEC_INSTALL_TARGET replaces the program's own
+ * path (the tests must never replace a real program). */
+#if defined(__linux__) && defined(__x86_64__)
+#define UPD_ASSET "umlec-linux-x86_64"
+#endif
+typedef enum { DL_IDLE, DL_SUMS, DL_BIN, DL_READY, DL_INSTALLED, DL_FAILED } DlState;
+static DlState dl_state = DL_IDLE;
+static bool dl_ok = false;                       /* this release has a file for this system and the program's folder can be written */
+static char dl_bin_url[420], dl_sums_url[420], dl_target[1024], dl_new[1040], dl_sums[1040], dl_msg[160], dl_note[120], dl_hash[65];
+static long dl_size = 0, dl_got = 0;
+static int dl_pid = 0;
+#define UPD_RELEASE_URL "https://github.com/bartgeier/umlec/releases/download/"
+static bool upd_url_allowed(const char *u)
+{
+    const char *hook = getenv("UMLEC_UPDATE_URL");
+    const char *p;
+    for (p = u; *p; p++) if (*p == '\'' || *p == '\\' || *p == '`' || *p == '$' || *p == '\n' || *p == '\r' || *p == '"' || *p == ' ') return false;
+    if (!strncmp(u, UPD_RELEASE_URL, strlen(UPD_RELEASE_URL))) return true;
+    return hook && *hook && !strncmp(u, "http://127.0.0.1:", 17);                      /* the tests' own little server */
+}
+#if defined(UPD_ASSET)
+extern int fork(void);                                                    /* POSIX; strict C99 headers do not declare them */
+extern int execv(const char *, char *const[]);
+extern int execvp(const char *, char *const[]);
+extern int waitpid(int, int *, int);
+extern int kill(int, int);
+extern int access(const char *, int);
+extern long readlink(const char *, char *, size_t);
+extern int chmod(const char *, unsigned int);
+extern void _exit(int);
+static bool dl_find_target(void)
+{
+    const char *o = getenv("UMLEC_INSTALL_TARGET");
+    char dir[1024], *sl;
+    if (o && *o) snprintf(dl_target, sizeof dl_target, "%s", o);
+    else {
+        long n = readlink("/proc/self/exe", dl_target, sizeof dl_target - 1);
+        if (n <= 0) return false;
+        dl_target[n] = 0;
+    }
+    snprintf(dir, sizeof dir, "%s", dl_target);
+    sl = strrchr(dir, '/');
+    if (!sl) return false;
+    if (sl == dir) sl[1] = 0; else *sl = 0;
+    if (access(dir, 2) != 0) { snprintf(dl_note, sizeof dl_note, "umlec cannot replace itself here: its folder is not writable."); return false; }
+    snprintf(dl_new, sizeof dl_new, "%s.new", dl_target);
+    snprintf(dl_sums, sizeof dl_sums, "%s.sums", dl_target);
+    return true;
+}
+/* GitHub's answer for a newer release: is there a file for this system, and may it be installed? */
+static void dl_prepare(const char *body)
+{
+    long other = 0;
+    dl_ok = false; dl_note[0] = 0;
+    if (!json_asset(body, UPD_ASSET, dl_bin_url, sizeof dl_bin_url, &dl_size)) return;
+    if (!json_asset(body, "SHA256SUMS", dl_sums_url, sizeof dl_sums_url, &other)) return;
+    if (!upd_url_allowed(dl_bin_url) || !upd_url_allowed(dl_sums_url)) return;
+    dl_ok = dl_find_target();
+}
+static int dl_spawn(const char *url, const char *out)
+{
+    const char *hook = getenv("UMLEC_UPDATE_URL");
+    char ua[48], *av[20];
+    int i = 0, pid;
+    snprintf(ua, sizeof ua, "umlec/%s", UMLEC_VERSION);
+    av[i++] = "curl"; av[i++] = "-sS"; av[i++] = "-f"; av[i++] = "-L";
+    av[i++] = "--proto"; av[i++] = (hook && *hook) ? "=http,https" : "=https";
+    av[i++] = "--proto-redir"; av[i++] = (hook && *hook) ? "=http,https" : "=https";
+    av[i++] = "-m"; av[i++] = "900"; av[i++] = "-A"; av[i++] = ua;
+    av[i++] = "-o"; av[i++] = (char *)out; av[i++] = (char *)url; av[i] = NULL;
+    pid = fork();
+    if (pid == 0) { execvp("curl", av); _exit(127); }
+    return pid;
+}
+static long dl_file_size(const char *p)
+{
+    FILE *f = fopen(p, "rb");
+    long n;
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END); n = ftell(f); fclose(f);
+    return n;
+}
+static void dl_fail(const char *msg)
+{
+    dl_state = DL_FAILED;
+    snprintf(dl_msg, sizeof dl_msg, "%s", msg);
+    remove(dl_new); remove(dl_sums);
+    TRACE("update.download", "failed why=%s", tq(msg));
+    dirty = true;
+}
+static void dl_start(void)
+{
+    dl_msg[0] = 0; dl_got = 0; dl_hash[0] = 0;
+    remove(dl_new); remove(dl_sums);
+    dl_pid = dl_spawn(dl_sums_url, dl_sums);
+    if (dl_pid <= 0) { dl_pid = 0; dl_fail("could not start curl"); return; }
+    dl_state = DL_SUMS;
+    TRACE("update.download", "start file=%s", tq(UPD_ASSET));
+    dirty = true;
+}
+/* every frame: follow the child process, and take the next step when it has finished */
+static void dl_poll(void)
+{
+    int st = 0, r;
+    if (dl_state != DL_SUMS && dl_state != DL_BIN) return;
+    r = waitpid(dl_pid, &st, 1);                                              /* WNOHANG */
+    if (r == 0) {
+        if (dl_state == DL_BIN) { long g = dl_file_size(dl_new); if (g != dl_got) { dl_got = g; dirty = true; } }
+        return;
+    }
+    dl_pid = 0;
+    if (r < 0 || (st & 0x7f) != 0 || ((st >> 8) & 0xff) != 0) {
+        dl_fail(((st >> 8) & 0xff) == 127 ? "curl is not installed" : dl_state == DL_SUMS ? "the checksum file could not be downloaded" : "the download failed");
+        return;
+    }
+    if (dl_state == DL_SUMS) {
+        char text[16384];
+        FILE *f = fopen(dl_sums, "rb");
+        size_t n = f ? fread(text, 1, sizeof text - 1, f) : 0;
+        if (f) fclose(f);
+        text[n] = 0;
+        if (!sums_find(text, UPD_ASSET, dl_hash)) { dl_fail("the release has no checksum for this file"); return; }
+        dl_pid = dl_spawn(dl_bin_url, dl_new);
+        if (dl_pid <= 0) { dl_pid = 0; dl_fail("could not start curl"); return; }
+        dl_state = DL_BIN; dl_got = 0;
+    } else {
+        char hex[65];
+        if (!sha256_file(dl_new, hex) || strcmp(hex, dl_hash)) { dl_fail("the downloaded file is damaged (wrong checksum); it was deleted"); return; }
+        remove(dl_sums);
+        dl_state = DL_READY;
+        TRACE("update.download", "ready sha256=%s", hex);
+    }
+    dirty = true;
+}
+/* Cancel / close: stop a running download and delete what it left (an installed update stays installed) */
+static void dl_cancel(void)
+{
+    if (dl_pid > 0) { int st; kill(dl_pid, 15); waitpid(dl_pid, &st, 0); dl_pid = 0; }
+    if (dl_state != DL_INSTALLED && dl_state != DL_IDLE) { remove(dl_new); remove(dl_sums); dl_state = DL_IDLE; TRACE("update.download", "cancelled"); }
+}
+static void dl_install(void)
+{
+    if (chmod(dl_new, 0755) != 0 || rename(dl_new, dl_target) != 0) { dl_fail("could not replace the program"); return; }
+    dl_state = DL_INSTALLED;
+    TRACE("update.install", "ok target=%s", tq(dl_target));
+    dirty = true;
+}
+#else
+static void dl_prepare(const char *body) { (void)body; dl_ok = false; }
+static void dl_start(void) {}
+static void dl_poll(void) {}
+static void dl_cancel(void) {}
+static void dl_install(void) {}
+#endif
+/* Restart: through the normal quit (it asks about unsaved diagrams first); main() starts the new program after it has quit */
+static void dl_restart(void)
+{
+    restart_wanted = true;
+    TRACE("update.restart", "asked");
+    request_action(AFTER_QUIT, NULL);
+}
+
 /* every frame: pick up the result of the helper thread */
 static void upd_poll(void)
 {
@@ -24415,6 +24703,7 @@ static void upd_poll(void)
     if (upd_state == UPD_CHECKING && __atomic_load_n(&upd_done, __ATOMIC_ACQUIRE)) {
         pthread_join(upd_thread, NULL);
         upd_state = upd_classify(upd_out, upd_latest, sizeof upd_latest, upd_why, sizeof upd_why);
+        if (upd_state == UPD_AVAILABLE) dl_prepare(upd_out); else dl_ok = false;
         TRACE("update.state", "state=%s latest=%s why=%s", upd_state_name(), tq(upd_latest), tq(upd_why));
         dirty = true;
     }
@@ -24442,6 +24731,7 @@ static void upd_click(void)
 {
     upd_wiz = true;
     TRACE("update.wizard", "open");
+    if (dl_state == DL_FAILED) dl_state = DL_IDLE;
     if (upd_state != UPD_CHECKING) upd_start(true);
 }
 static void upd_wizard_close(void)
@@ -24450,21 +24740,44 @@ static void upd_wizard_close(void)
     TRACE("update.wizard", "close");
     dirty = true;
 }
-/* The wizard: what the check found, and what can be done about it. Enter presses the main button, Escape closes. */
+/* The wizard: what the check found, and what can be done about it. Enter presses the main button, Escape closes (and cancels). */
 static void upd_wizard_draw(int W, int H)
 {
-    float bw = fminf(520.0f, (float)W - 40.0f), bh = 220;
+    enum { A_NONE, A_CLOSE, A_PAGE, A_TRY, A_DOWNLOAD, A_INSTALL, A_RESTART };
+    float bw = fminf(520.0f, (float)W - 40.0f), bh = 220, frac = -1;
     Rectangle box = { ((float)W - bw)/2, ((float)H - bh)/2, bw, bh };
-    const char *l1 = "", *l2 = "", *main_b = NULL, *cancel_b = NULL;
+    const char *main_b = NULL, *cancel_b = NULL;
     char t1[200], t2[200];
     Rectangle rc = { box.x + box.width - 12 - 100, box.y + bh - 48, 100, 34 }, rm = rc;
     bool main_hit = false, cancel_hit = false;
+    int act = A_NONE;
     t1[0] = t2[0] = 0;
-    switch (upd_state) {
+    if (dl_state != DL_IDLE) {
+        switch (dl_state) {
+        case DL_SUMS: case DL_BIN:
+            snprintf(t1, sizeof t1, "Downloading version %s ...", upd_latest);
+            if (dl_state == DL_BIN && dl_size > 0) { snprintf(t2, sizeof t2, "%ld of %ld KB", dl_got/1024, dl_size/1024); frac = (float)dl_got/(float)dl_size; }
+            else if (dl_state == DL_BIN) snprintf(t2, sizeof t2, "%ld KB", dl_got/1024);
+            else snprintf(t2, sizeof t2, "Getting the checksum ...");
+            cancel_b = "Cancel"; break;
+        case DL_READY:
+            snprintf(t1, sizeof t1, "Version %s is downloaded and checked.", upd_latest);
+            snprintf(t2, sizeof t2, "Install it now? (replaces this program)");
+            main_b = "Install"; act = A_INSTALL; cancel_b = "Cancel"; break;
+        case DL_INSTALLED:
+            snprintf(t1, sizeof t1, "Version %s is installed.", upd_latest);
+            snprintf(t2, sizeof t2, "Restart umlec to use it.");
+            main_b = "Restart now"; act = A_RESTART; cancel_b = "Later"; break;
+        default:                                                  /* DL_FAILED */
+            snprintf(t1, sizeof t1, "The update failed:");
+            snprintf(t2, sizeof t2, "%.60s", dl_msg);
+            main_b = "Try again"; act = A_DOWNLOAD; cancel_b = "Close"; break;
+        }
+    } else switch (upd_state) {
     case UPD_CURRENT:
         snprintf(t1, sizeof t1, "umlec %s is up to date.", UMLEC_VERSION);
         snprintf(t2, sizeof t2, "The newest release is %s.", upd_latest);
-        main_b = "OK"; break;
+        main_b = "OK"; act = A_CLOSE; break;
     case UPD_AVAILABLE:
         if (version_cmp(upd_latest, UMLEC_VERSION) < 0) {          /* the marked release is OLDER than this program */
             snprintf(t1, sizeof t1, "The current release is %s.", upd_latest);
@@ -24473,25 +24786,26 @@ static void upd_wizard_draw(int W, int H)
             snprintf(t1, sizeof t1, "Version %s is available.", upd_latest);
             snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
         }
-        main_b = "Open download page"; cancel_b = "Cancel"; break;
+        if (dl_ok) { main_b = "Download"; act = A_DOWNLOAD; }
+        else { main_b = "Open download page"; act = A_PAGE; if (dl_note[0]) snprintf(t2, sizeof t2, "%.100s", dl_note); }
+        cancel_b = "Cancel"; break;
     case UPD_OFFLINE:
         snprintf(t1, sizeof t1, "Could not look for a newer version:");
         snprintf(t2, sizeof t2, "%.60s", upd_why);
-        main_b = "Try again"; cancel_b = "Close"; break;
+        main_b = "Try again"; act = A_TRY; cancel_b = "Close"; break;
     case UPD_NO_RELEASE:
         snprintf(t1, sizeof t1, "No release is published on GitHub yet.");
         snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
-        main_b = "OK"; break;
+        main_b = "OK"; act = A_CLOSE; break;
     case UPD_UNSUPPORTED:
         snprintf(t1, sizeof t1, "The update check is not available");
         snprintf(t2, sizeof t2, "on this system yet.");
-        main_b = "OK"; break;
+        main_b = "OK"; act = A_CLOSE; break;
     default:                                                     /* unknown / checking */
         snprintf(t1, sizeof t1, "Looking for a newer version ...");
         snprintf(t2, sizeof t2, "You are using %s.", UMLEC_VERSION);
         cancel_b = "Cancel"; break;
     }
-    l1 = t1; l2 = t2;
     if (main_b) {
         float mw = fmaxf(100.0f, text_w(main_b, 20) + 30);
         if (cancel_b) rm = (Rectangle){ rc.x - 8 - mw, rc.y, mw, 34 };
@@ -24501,17 +24815,28 @@ static void upd_wizard_draw(int W, int H)
     DrawRectangleRec(box, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(box, 1, (Color){ 90, 90, 90, 255 });
     text_draw("Check for update", (Vector2){ box.x + 14, box.y + 10 }, 22, BLACK);
-    text_draw(l1, (Vector2){ box.x + 14, box.y + 56 }, 20, BLACK);
-    text_draw(l2, (Vector2){ box.x + 14, box.y + 88 }, 18, DARKGRAY);
+    text_draw(t1, (Vector2){ box.x + 14, box.y + 56 }, 20, BLACK);
+    text_draw(t2, (Vector2){ box.x + 14, box.y + 88 }, 18, DARKGRAY);
+    if (dl_state == DL_SUMS || dl_state == DL_BIN) {              /* the progress bar */
+        Rectangle pb = { box.x + 14, box.y + 124, box.width - 28, 16 };
+        DrawRectangleRec(pb, (Color){ 225, 225, 225, 255 });
+        if (frac >= 0) DrawRectangle((int)pb.x, (int)pb.y, (int)(pb.width*clampf(frac, 0, 1)), (int)pb.height, (Color){ 90, 160, 235, 255 });
+        DrawRectangleLinesEx(pb, 1, (Color){ 110, 110, 110, 255 });
+    }
     if (main_b && GuiButton(rm, main_b)) main_hit = true;
     if (cancel_b && GuiButton(rc, cancel_b)) cancel_hit = true;
     if (main_b && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER))) main_hit = true;
     if (IsKeyPressed(KEY_ESCAPE)) cancel_hit = true;
     if (main_hit) {
-        if (upd_state == UPD_AVAILABLE) { upd_open_page(); upd_wizard_close(); }
-        else if (upd_state == UPD_OFFLINE) upd_start(true);
-        else upd_wizard_close();
-    } else if (cancel_hit) upd_wizard_close();
+        switch (act) {
+        case A_PAGE: upd_open_page(); upd_wizard_close(); break;
+        case A_TRY: upd_start(true); break;
+        case A_DOWNLOAD: dl_start(); break;
+        case A_INSTALL: dl_install(); break;
+        case A_RESTART: upd_wizard_close(); dl_restart(); break;
+        default: upd_wizard_close(); break;
+        }
+    } else if (cancel_hit) { dl_cancel(); upd_wizard_close(); }
 }
 /* The label is always the same (it says what the button DOES); the colour and the tooltip say what the check found. */
 #define UPD_LABEL "Check for update"
@@ -25227,7 +25552,7 @@ int main(int argc, char **argv)
                 else if (now - stranded_since >= STRANDED_WAIT) { TRACE("window.keyboard", "taken back"); amalgam_TakeKeyboard(); stranded_since = 0; }
             }
         }
-        if (close_req) request_action(AFTER_QUIT, NULL); /* asks about unsaved changes first */
+        if (close_req) { restart_wanted = false; request_action(AFTER_QUIT, NULL); } /* asks about unsaved changes first */
         if (quit_now || stop_requested) break;
         if (run_seconds > 0 && GetTime() >= run_seconds) break;
     {
@@ -25611,7 +25936,7 @@ int main(int argc, char **argv)
             dirty = true;
         }
 
-        if (file_menu_open || help_menu_open || help_open || ctx_open || upd_state == UPD_CHECKING || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
+        if (file_menu_open || help_menu_open || help_open || ctx_open || upd_state == UPD_CHECKING || dl_state == DL_SUMS || dl_state == DL_BIN || (dlg.mode != DLG_NONE && (dlg.path_edit || dlg.name_edit))) act = true;   /* a text cursor to blink / a menu */
         if (dirty || title_dirty || want_export > 0 || drag != DM_NONE || pal_drag >= 0) act = true;
         if (act) { last_activity = GetTime(); shown_fps = GetFPS(); }
         if (dirty) { render_scene(rt, W, H); dirty = false; if (bench) bench_vis += vis_count; }
@@ -25675,6 +26000,7 @@ int main(int argc, char **argv)
             GuiUnlock();
         }
         if (mbox.kind != MSG_NONE) msg_draw(W, H, ui_now);
+        dl_poll();
         if (upd_wiz) upd_wizard_draw(W, H);
         EndDrawing();
 
@@ -25710,6 +26036,13 @@ int main(int argc, char **argv)
     clear_all();
     free(E);
     CloseWindow();
+#if defined(UPD_ASSET)
+    if (restart_wanted && quit_now && dl_state == DL_INSTALLED) {      /* an update was installed: the new program takes over */
+        TRACE("update.restart", "exec target=%s", tq(dl_target));
+        if (trace_f) fflush(trace_f);
+        execv(dl_target, argv);
+    }
+#endif
     return 0;
 }
 

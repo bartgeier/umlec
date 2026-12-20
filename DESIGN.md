@@ -977,3 +977,26 @@ older one (a downgrade; the wizard says "The current release is X. You are using
 update path would need a new release every time. Side effect: a local build of an unreleased newer version shows red until the next
 release; the default `UMLEC_VERSION` is therefore bumped in the commit before a release is tagged. The tests take the expected
 version from the source (`CUR` in `tools/test_files_ui.py`, `UMLEC_VERSION` in `tests/test_update.inc`), so a bump breaks nothing.
+
+## 55. Download and install (2026-12-20)
+
+The wizard's "Download" (Linux x86-64; elsewhere or when the program's folder is not writable it stays "Open download page"):
+- Addresses come from GitHub's own answer for the release (`browser_download_url` of `umlec-linux-x86_64` and `SHA256SUMS`, `json_asset`);
+  they must start with `https://github.com/bartgeier/umlec/releases/download/` (`upd_url_allowed`; the tests' local server
+  `http://127.0.0.1:` is allowed only while `UMLEC_UPDATE_URL` is set). No `latest.json`: "Latest" on GitHub is the control (section 52 / 54).
+- curl runs as a CHILD process (`fork` + `execvp`, no shell, so a name can never be misread as a command; Cancel = `kill` + `waitpid`),
+  first the checksum file, then the program into `<program>.new` (next to the running file: a rename is atomic only on one filesystem).
+  Progress = the size of the half-written file against the `size` from GitHub's answer. `dl_poll()` follows the child every frame.
+- The program's own SHA-256 (FIPS 180-4, tested with all four standard vectors incl. a million `a`) must equal the line in `SHA256SUMS`;
+  otherwise the file is deleted and the wizard says so. This protects against a damaged download, NOT against a release that was changed
+  on GitHub itself (no signature yet).
+- Install = `chmod 755` + `rename(<program>.new, <program>)`: Linux allows replacing the file of a running program, the old one lives
+  on until it exits. Restart = the normal quit (it asks about unsaved diagrams first) and `execv` of the new file at the very end of
+  `main()`, only when the wizard asked for it (`restart_wanted`; File > Quit and the window's close button clear it, so a later normal
+  quit never restarts).
+- `UMLEC_INSTALL_TARGET` replaces the program's own path: the UI tests install over a dummy file and can never touch a real program.
+- Tests: unit (`sha256_known_values`, `sha256_of_a_file_in_pieces`, `files_of_a_release`, `checksum_of_a_name`); UI `update_installs_and_restarts`
+  (download, check, install, restart; the "new program" is a script that leaves a marker file), `update_damaged_download` (wrong checksum:
+  nothing installed, nothing left), `update_cancel_download` (a slow download is stopped, the partial file is gone),
+  `update_folder_not_writable` (falls back to the download page).
+- Not done: Windows and macOS installation (macOS needs a signature), a signature check, release notes in the wizard, delta updates.

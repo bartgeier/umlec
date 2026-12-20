@@ -46,3 +46,88 @@ APP_TEST(update, answer_becomes_state)
     s = upd_classify("{\"x\":1}\n200", latest, sizeof latest, why, sizeof why);
     EXPECT_TRUE(s == UPD_OFFLINE);                                                                 /* 200 without a tag */
 }
+
+static void sha256_buf(const void *data, size_t n, char hex[65]) { Sha256 s; sha_init(&s); sha_update(&s, data, n); sha_hex(&s, hex); }
+
+APP_TEST(update, sha256_known_values)
+{
+    char hex[65];
+    unsigned char *big;
+    size_t i;
+    sha256_buf("", 0, hex);
+    EXPECT_STREQ(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");           /* the empty message */
+    sha256_buf("abc", 3, hex);
+    EXPECT_STREQ(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");           /* FIPS 180-4 example 1 */
+    sha256_buf("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56, hex);
+    EXPECT_STREQ(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");           /* example 2: two blocks */
+    big = (unsigned char *)malloc(1000000);
+    for (i = 0; i < 1000000; i++) big[i] = 'a';
+    sha256_buf(big, 1000000, hex);
+    EXPECT_STREQ(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");           /* example 3: a million 'a' */
+    free(big);
+}
+
+APP_TEST(update, sha256_of_a_file_in_pieces)
+{
+    char hex[65], path[] = "umlec_sha_test.tmp";
+    FILE *f = fopen(path, "wb");
+    int i;
+    EXPECT_TRUE(f != NULL);
+    if (!f) return;
+    for (i = 0; i < 40000; i++) fputc('a' + (i % 7), f);                    /* longer than the 16 KB read buffer */
+    fclose(f);
+    {   char text[40001], expect[65];
+        for (i = 0; i < 40000; i++) text[i] = (char)('a' + (i % 7));
+        sha256_buf(text, 40000, expect);
+        EXPECT_TRUE(sha256_file(path, hex));
+        EXPECT_STREQ(hex, expect);
+    }
+    remove(path);
+    EXPECT_TRUE(!sha256_file(path, hex));                                   /* a missing file is an error, not a checksum */
+}
+
+static const char *RELEASE_JSON =
+    "{\"url\":\"https://api.github.com/repos/o/r/releases/1\",\"tag_name\":\"v0.2.0\",\"assets\":[\n"
+    "{\"url\":\"https://api.github.com/repos/o/r/releases/assets/11\",\"id\":11,\"name\":\"SHA256SUMS\",\"uploader\":{\"login\":\"x\",\"site_admin\":false},"
+    "\"content_type\":\"application/octet-stream\",\"state\":\"uploaded\",\"size\":250,\"download_count\":0,"
+    "\"browser_download_url\":\"https://github.com/o/r/releases/download/v0.2.0/SHA256SUMS\"},\n"
+    "{\"url\":\"https://api.github.com/repos/o/r/releases/assets/12\",\"id\":12,\"name\":\"umlec-linux-x86_64\",\"uploader\":{\"login\":\"x\"},"
+    "\"state\":\"uploaded\",\"size\":1659616,\"download_count\":3,"
+    "\"browser_download_url\":\"https://github.com/o/r/releases/download/v0.2.0/umlec-linux-x86_64\"},\n"
+    "{\"id\":13,\"name\":\"umlec-windows-x86_64.exe\",\"size\":2362767,"
+    "\"browser_download_url\":\"https://github.com/o/r/releases/download/v0.2.0/umlec-windows-x86_64.exe\"}]}";
+
+APP_TEST(update, files_of_a_release)
+{
+    char url[400];
+    long size = -1;
+    EXPECT_TRUE(json_asset(RELEASE_JSON, "umlec-linux-x86_64", url, sizeof url, &size));
+    EXPECT_STREQ(url, "https://github.com/o/r/releases/download/v0.2.0/umlec-linux-x86_64");
+    EXPECT_TRUE(size == 1659616);                                           /* ITS size, not the neighbour's */
+    EXPECT_TRUE(json_asset(RELEASE_JSON, "SHA256SUMS", url, sizeof url, &size));
+    EXPECT_STREQ(url, "https://github.com/o/r/releases/download/v0.2.0/SHA256SUMS");
+    EXPECT_TRUE(size == 250);
+    EXPECT_TRUE(json_asset(RELEASE_JSON, "umlec-windows-x86_64.exe", url, sizeof url, &size) && size == 2362767);
+    EXPECT_TRUE(!json_asset(RELEASE_JSON, "umlec-macos", url, sizeof url, &size));                   /* not in this release */
+    EXPECT_TRUE(!json_asset(RELEASE_JSON, "linux-x86_64", url, sizeof url, &size));                  /* a name is not a tail of another name */
+    EXPECT_TRUE(!json_asset("{\"message\":\"Not Found\"}", "SHA256SUMS", url, sizeof url, &size));
+    EXPECT_TRUE(!json_asset("{\"browser_download_url\":\"https://x/unterminated", "x", url, sizeof url, &size));
+}
+
+APP_TEST(update, checksum_of_a_name)
+{
+    static const char *SUMS =
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  umlec-linux-x86_64\n"
+        "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855 *umlec.c\r\n"
+        "0123456789012345678901234567890123456789012345678901234567890123  umlec-windows-x86_64.exe";
+    char hex[65];
+    EXPECT_TRUE(sums_find(SUMS, "umlec-linux-x86_64", hex));
+    EXPECT_STREQ(hex, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_TRUE(sums_find(SUMS, "umlec.c", hex));                           /* binary-mode marker, CR LF, capitals */
+    EXPECT_STREQ(hex, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_TRUE(sums_find(SUMS, "umlec-windows-x86_64.exe", hex));          /* the last line has no newline */
+    EXPECT_TRUE(!sums_find(SUMS, "umlec-linux", hex));                      /* the whole name must match */
+    EXPECT_TRUE(!sums_find(SUMS, "other", hex));
+    EXPECT_TRUE(!sums_find("zz16bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015adzz  a\n", "a", hex));   /* not hex digits */
+    EXPECT_TRUE(!sums_find("", "a", hex));
+}

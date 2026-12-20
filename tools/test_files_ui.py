@@ -206,6 +206,68 @@ def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, op
     try: return run(name, {}, ("" if click or auto else "--check-updates ") + FR, script, check, extra_env=env)
     finally:
         if srv: srv.shutdown()
+def fake_release(files, tag="v9.9.9", slow=False):
+    """A local web server that serves a release like GitHub does: the JSON (with the addresses of `files` = {name: bytes}) and the files.
+    `slow`: the binary arrives in small pieces over many seconds (to cancel it)."""
+    import http.server, threading, time
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            port = self.server.server_address[1]
+            name = self.path.strip("/")
+            if name in files:
+                data = files[name]
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+                try:
+                    if slow and name != "SHA256SUMS":
+                        for i in range(0, len(data), 8192): self.wfile.write(data[i:i + 8192]); self.wfile.flush(); time.sleep(0.05)
+                    else: self.wfile.write(data)
+                except OSError: pass
+                return
+            assets = ",".join('{"id":%d,"name":"%s","size":%d,"browser_download_url":"http://127.0.0.1:%d/%s"}' % (i + 1, n, len(d), port, n) for i, (n, d) in enumerate(files.items()))
+            body = ('{"tag_name":"%s","assets":[%s]}' % (tag, assets)).encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+def install_scenario(name, case):
+    """The wizard downloads a new program from a local server and installs it over a dummy program (UMLEC_INSTALL_TARGET: never a real one).
+    case: "ok" (download, check, install, restart), "bad_sum" (damaged download), "cancel" (Cancel during the download), "read_only" (folder not writable)."""
+    import hashlib, stat
+    d = os.path.join(SCR, name + "_aux"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    mark = os.path.join(d, "restarted.txt")
+    prog = ("#!/bin/sh\necho restarted > %s\n" % mark).encode() + (b"# padding\n" * (60000 if case == "cancel" else 1))
+    good = hashlib.sha256(prog).hexdigest()
+    sums = ("%s  umlec-linux-x86_64\n" % (("0" * 64) if case == "bad_sum" else good)).encode()
+    srv = fake_release({"umlec-linux-x86_64": prog, "SHA256SUMS": sums}, slow=(case == "cancel"))
+    folder = os.path.join(d, "bin"); os.makedirs(folder)
+    target = os.path.join(folder, "umlec-target"); open(target, "w").write("OLD PROGRAM\n"); os.chmod(target, 0o755)
+    if case == "read_only": os.chmod(folder, 0o555)
+    opener = os.path.join(d, "open.sh"); opened = os.path.join(d, "opened.txt")
+    open(opener, "w").write('#!/bin/sh\necho "$1" > "%s"\n' % opened); os.chmod(opener, 0o755)
+    env = {"UMLEC_UPDATE_URL": "http://127.0.0.1:%d/" % srv.server_address[1], "UMLEC_INSTALL_TARGET": target, "UMLEC_OPEN_CMD": opener, "UMLEC_NO_UPDATE_CHECK": ""}
+    BTN = "click 730 484"                                   # the main button of the wizard (right-aligned next to the second button)
+    script = {"ok": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2000", BTN, "wait 800", BTN, "wait 1500"],
+              "bad_sum": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 2500"],
+              "cancel": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 1000", "click 838 484", "wait 600"],
+              "read_only": ["wait 800", "click 1222 22", "wait 1500", BTN, "wait 800"]}[case]
+    def check(tmp, out, took):
+        now = open(target).read() if os.path.exists(target) else None
+        left = [f for f in os.listdir(folder) if f != "umlec-target"]
+        if case == "ok":
+            ok = (open(target, "rb").read() == prog and os.stat(target).st_mode & stat.S_IXUSR and os.path.exists(mark) and not left
+                  and happened(tmp, "update.download", "ready") and happened(tmp, "update.install", "ok") and happened(tmp, "update.restart", "exec"))
+        elif case == "bad_sum":
+            ok = now == "OLD PROGRAM\n" and not left and happened(tmp, "update.download", "failed") and not happened(tmp, "update.install")
+        elif case == "cancel":
+            ok = now == "OLD PROGRAM\n" and not left and happened(tmp, "update.download", "cancelled") and not happened(tmp, "update.download", "ready")
+        else:
+            ok = now == "OLD PROGRAM\n" and not left and not happened(tmp, "update.download", "start") and os.path.exists(opened)
+        return ok, "target %r, files left %s, trace: %s" % ((now or "")[:20], left, [l for l in trace(tmp) if "update" in l][-6:])
+    try: return run(name, {}, FR, script, check, extra_env=env, timeout=90)
+    finally:
+        srv.shutdown()
+        if case == "read_only": os.chmod(folder, 0o755)
 def update_wizard_closes():
     """The wizard of a current program: Escape closes it, and the toolbar works again afterwards (the Help menu opens the keyword table)."""
     srv = fake_github(200, '{"tag_name":"%s"}' % CUR)
@@ -227,6 +289,10 @@ scenarios = {
  "update_click_starts_check": lambda: update_scenario("update_click_starts_check", "current", click=True),
  "update_click_asks_again": lambda: update_scenario("update_click_asks_again", "available", tag=CUR, later_tag="v9.9.9", auto=True, click=True),
  "update_older_release_offered": lambda: update_scenario("update_older_release_offered", "available", tag="v0.0.1", click=True),
+ "update_installs_and_restarts": lambda: install_scenario("update_installs_and_restarts", "ok"),
+ "update_damaged_download": lambda: install_scenario("update_damaged_download", "bad_sum"),
+ "update_cancel_download": lambda: install_scenario("update_cancel_download", "cancel"),
+ "update_folder_not_writable": lambda: install_scenario("update_folder_not_writable", "read_only"),
  "update_wizard_closes": lambda: update_wizard_closes(),
  "update_checks_at_start": lambda: update_scenario("update_checks_at_start", "available", tag="v9.9.9", auto=True),
  "update_off_switch": lambda: update_off_switch(),
