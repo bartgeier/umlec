@@ -1,0 +1,41 @@
+# Builds umlec and publishes a GitHub release when a tag like v0.1.0 is pushed.
+# The files come from the single file dist/umlec.c; the version shown by `umlec --version` is the tag without the "v".
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04          # an older system: the Linux program then also runs on older distributions
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 libx11-dev libxrandr-dev libxinerama-dev libxi-dev libxcursor-dev libgl-dev
+
+      - name: Build
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          mkdir out
+          gcc -std=gnu99 -O2 -w -DUMLEC_VERSION="\"$V\"" dist/umlec.c -o out/umlec-linux-x86_64 \
+              -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
+          x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static -mwindows -DUMLEC_VERSION="\"$V\"" dist/umlec.c -o out/umlec-windows-x86_64.exe \
+              -lgdi32 -lwinmm -lopengl32
+          cp dist/umlec.c out/umlec.c
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Check the Linux program starts
+        run: out/umlec-linux-x86_64 --version
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --title "umlec ${GITHUB_REF_NAME#v}" --generate-notes
