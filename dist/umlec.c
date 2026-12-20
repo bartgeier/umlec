@@ -20513,7 +20513,7 @@ static const int font_mono_bolditalic_ttf_len = 23652;
 #include <string.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.8"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.9"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
 #define GRID      10.0f
@@ -25035,13 +25035,7 @@ static Rectangle upd_rect(int W)
     float bw = text_w(upd_label(W), 18) + 24;
     return (Rectangle){ (float)W - 8 - bw, 7, bw, 30 };
 }
-/* the x where the free room between the statistics text and the right end of the toolbar ends */
-static float upd_room_end(int W)
-{
-    float x = upd_rect(W).x;
-    if (W >= 920) x -= 12 + text_w(TextFormat("umlec v%s", UMLEC_VERSION), 16);
-    return x;
-}
+static float tb_text_end = 350;                  /* the right end of what the toolbar shows at the left (the statistics text), set when it is drawn */
 static void upd_button(int W, bool live)
 {
     Rectangle b = upd_rect(W);
@@ -25052,9 +25046,10 @@ static void upd_button(int W, bool live)
     DrawRectangleRec(b, c);
     DrawRectangleLinesEx(b, 1, (Color){ 90, 90, 90, 255 });
     text_draw(label, (Vector2){ b.x + (b.width - text_w(label, 18))/2, b.y + 5 }, 18, BLACK);
-    if (W >= 920) {
+    {   /* the version, when there is room between the statistics text and the button */
         const char *v = TextFormat("umlec v%s", UMLEC_VERSION);
-        text_draw(v, (Vector2){ b.x - 12 - text_w(v, 16), 14 }, 16, DARKGRAY);
+        float vx = b.x - 12 - text_w(v, 16);
+        if (vx >= tb_text_end + 16) text_draw(v, (Vector2){ vx, 14 }, 16, DARKGRAY);
     }
     if (hover && live && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) upd_click();
 }
@@ -26170,7 +26165,8 @@ int main(int argc, char **argv)
         }
         {
             const char *st = TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps);
-            if (356 + text_w(st, 16) + 12 <= upd_room_end(W)) text_draw(st, (Vector2){ 356, 14 }, 16, DARKGRAY);     /* not over the button */
+            if (356 + text_w(st, 16) + 12 <= upd_rect(W).x) { text_draw(st, (Vector2){ 356, 14 }, 16, DARKGRAY); tb_text_end = 356 + text_w(st, 16); }   /* not over the button */
+            else tb_text_end = 350;
         }
         if (GuiButton((Rectangle){ 280, 7, 62, 30 }, "Help")) { help_menu_open = !help_menu_open; file_menu_open = false; if (help_menu_open) TRACE("menu.open", "kind=help"); }
         {
