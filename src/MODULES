@@ -2,3 +2,9 @@ util
 model
 style
 uxf
+view
+order
+glue
+pick
+edit
+undo

@@ -36,6 +36,12 @@
 #include "model.h"
 #include "style.h"
 #include "uxf.h"
+#include "view.h"
+#include "order.h"
+#include "glue.h"
+#include "pick.h"
+#include "edit.h"
+#include "undo.h"
 
 #ifndef UMLEC_VERSION
 #define UMLEC_VERSION "0.1.11"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
@@ -55,14 +61,8 @@
 
 
 /* ------------------------------------------------------- window and view state (the diagram itself is in model.c) */
-static struct { float x, y, zoom; } cam = { 0, 0, 1 };
 static bool title_dirty = true;       /* window title needs refreshing */
 static bool autofit = false;          /* keep the whole diagram in view when the window resizes */
-enum { UC_ACTION, UC_TYPE, UC_NUDGE }; /* undo step kinds: a burst of typing, or of arrow-key nudges, merges into one step */
-static int pending_kind = UC_ACTION;
-static bool type_break_after = false;  /* the last typed character ended a word: the NEXT typing starts a new undo step */
-static bool break_next = false;
-static bool dirty = true;        /* scene needs re-render */
 static int vis_count = 0;
 static char status[160] = "";
 static double status_until = 0;
@@ -73,12 +73,6 @@ static void set_status(const char *msg)
     status_until = ui_now + 4.0;
     TRACE("status", "msg=%s", tq(msg));
 }
-
-/* ------------------------------------------------------------ view helpers */
-
-static float sxf(float wx) { return (wx - cam.x)*cam.zoom; }
-static float syf(float wy) { return (wy - cam.y)*cam.zoom; }
-static Vector2 to_world(Vector2 s) { return (Vector2){ s.x/cam.zoom + cam.x, s.y/cam.zoom + cam.y }; }
 
 static Rectangle elem_extent(Elem *e);
 static void fit_all(int W, int H)
@@ -584,7 +578,6 @@ static bool text_sticks_out(const Elem *e, float rw, float top, float bottom, fl
 #define HANDLE_R 4.0f          /* half size of a handle square (px) */
 #define HANDLE_HIT 8.0f        /* mouse distance that grabs a handle (px) */
 static bool sel_handles = false;   /* set by render_scene: draw handles only when exactly one element is selected */
-static int sel_count(void);        /* defined with the other selection helpers below */
 
 static bool handle_exists(Rectangle r, int hx, int hy)
 {
@@ -1046,33 +1039,6 @@ static bool rb_on = false;
 static bool rb_cross = false;        /* dragging leftwards: select everything touched (else: only what is fully inside) */
 static Rectangle rb;
 
-/* ---- draw order: sorted by layer (higher on top); inside a layer by z (higher on top; the first element of a UMLet
- * file has the highest z) ---- */
-static int *ord;
-static int nord, capord;
-typedef struct { int layer; unsigned z; int idx; } OrdKey;
-static int cmp_ord(const void *a, const void *b)
-{
-    const OrdKey *x = (const OrdKey *)a, *y = (const OrdKey *)b;
-    if (x->layer != y->layer) return x->layer < y->layer ? -1 : 1;
-    if (x->z != y->z) return x->z < y->z ? -1 : 1;
-    return x->idx < y->idx ? -1 : (x->idx > y->idx ? 1 : 0);
-}
-static void ensure_order(void)
-{
-    OrdKey *k;
-    int i;
-    if (!order_dirty && nord == nE) return;
-    k = xrealloc(NULL, ((size_t)nE + 1)*sizeof(OrdKey));
-    for (i = 0; i < nE; i++) { style_ensure(&E[i]); k[i].layer = E[i].layer; k[i].z = E[i].z; k[i].idx = i; }
-    qsort(k, (size_t)nE, sizeof(OrdKey), cmp_ord);
-    if (nE > capord) { capord = nE + 64; ord = xrealloc(ord, (size_t)capord*sizeof(int)); }
-    for (i = 0; i < nE; i++) ord[i] = k[i].idx;
-    nord = nE;
-    free(k);
-    order_dirty = false;
-}
-
 static void render_scene(RenderTexture2D rt, int W, int H)
 {
     float vx0 = cam.x, vy0 = cam.y, vx1 = cam.x + (float)W/cam.zoom, vy1 = cam.y + (float)H/cam.zoom;
@@ -1247,235 +1213,6 @@ static void do_export(float scale)
         else snprintf(msg, sizeof msg, "exported %s (%dx%d)", GetFileName(path), pw, ph);
     } else snprintf(msg, sizeof msg, "export failed (%s)", nE ? path : "empty diagram");
     set_status(msg);
-}
-
-/* ----------------------------------------------------------- hit testing */
-
-static float dist_seg(Vector2 p, Vector2 a, Vector2 b)
-{
-    float dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy, t = 0;
-    if (l2 > 0) t = clampf(((p.x - a.x)*dx + (p.y - a.y)*dy)/l2, 0, 1);
-    dx = a.x + t*dx - p.x; dy = a.y + t*dy - p.y;
-    return sqrtf(dx*dx + dy*dy);
-}
-
-/* Which element does a click at world point `w` pick?  Like UMLet (ElementUtils.checkForOverlap): of all elements under the point
- * the one with the HIGHEST LAYER wins; inside a layer the SMALLEST one (by area of its rectangle - so a small element lying on a big
- * one can always be clicked); on equal areas the one drawn on top.  An arrow counts only near its line.  An arrow that is the only
- * selected element keeps the click against other arrows. */
-static int hit_test(Vector2 w)
-{
-    int k, i, best = -1, only = -1;
-    float tol = 6.0f/cam.zoom, best_area = 0;
-    ensure_order();
-    if (sel_count() == 1) for (i = 0; i < nE; i++) if (E[i].sel) only = i;
-    for (k = nord - 1; k >= 0; k--) {                  /* top-most first: on ties the first one found stays */
-        Elem *e;
-        float area;
-        bool hit = false;
-        i = ord[k];
-        e = &E[i];
-        if (e->kind == K_REL) {
-            int p;
-            for (p = 0; p + 1 < e->npts && !hit; p++) {
-                Vector2 a = { e->x + e->pts[p].x, e->y + e->pts[p].y }, b = { e->x + e->pts[p + 1].x, e->y + e->pts[p + 1].y };
-                if (dist_seg(w, a, b) <= tol) hit = true;
-            }
-        } else hit = w.x >= e->x && w.x <= e->x + e->w && w.y >= e->y && w.y <= e->y + e->h;
-        if (!hit) continue;
-        area = e->w*e->h;
-        if (best < 0 || e->layer > E[best].layer || (e->layer == E[best].layer && area < best_area)) { best = i; best_area = area; }
-        else if (e->layer == E[best].layer && area == best_area) { /* tie: keep the one on top */ }
-    }
-    if (best >= 0 && E[best].kind == K_REL && only >= 0 && only != best && E[only].kind == K_REL) {
-        Elem *e = &E[only];
-        int p;
-        for (p = 0; p + 1 < e->npts; p++) {
-            Vector2 a = { e->x + e->pts[p].x, e->y + e->pts[p].y }, b = { e->x + e->pts[p + 1].x, e->y + e->pts[p + 1].y };
-            if (dist_seg(w, a, b) <= tol) return only;
-        }
-    }
-    return best;
-}
-
-/* What is under the mouse on a SELECTED arrow?  m is in screen coordinates.  Order: a point circle, the middle
- * square, then the line itself (clicking the line adds a joint there). */
-enum { RH_NONE, RH_POINT, RH_MID, RH_LINE };
-typedef struct { int kind, idx; Pt at; } RelHit;     /* idx: point index (RH_POINT) or segment index (RH_LINE); at: world position on the line */
-
-static float seg_project(Vector2 p, Vector2 a, Vector2 b, Vector2 *q)
-{
-    float dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy, t = 0;
-    if (l2 > 0) t = clampf(((p.x - a.x)*dx + (p.y - a.y)*dy)/l2, 0, 1);
-    q->x = a.x + t*dx; q->y = a.y + t*dy;
-    dx = q->x - p.x; dy = q->y - p.y;
-    return sqrtf(dx*dx + dy*dy);
-}
-
-static RelHit rel_hit(const Elem *e, Vector2 m)
-{
-    RelHit h;
-    int i;
-    float best = 1e30f;
-    Pt mid;
-    h.kind = RH_NONE; h.idx = -1; h.at.x = h.at.y = 0;
-    for (i = 0; i < e->npts; i++) {
-        float dx = m.x - sxf(e->x + e->pts[i].x), dy = m.y - syf(e->y + e->pts[i].y), d2 = dx*dx + dy*dy;
-        if (fabsf(dx) <= 8 && fabsf(dy) <= 8 && d2 < best) { best = d2; h.kind = RH_POINT; h.idx = i; }
-    }
-    if (h.kind != RH_NONE) return h;
-    mid = rel_mid(e);
-    if (fabsf(m.x - sxf(mid.x)) <= 8 && fabsf(m.y - syf(mid.y)) <= 8) { h.kind = RH_MID; return h; }
-    for (i = 0; i + 1 < e->npts; i++) {
-        Vector2 a = { sxf(e->x + e->pts[i].x), syf(e->y + e->pts[i].y) }, b = { sxf(e->x + e->pts[i + 1].x), syf(e->y + e->pts[i + 1].y) }, q;
-        float d = seg_project(m, a, b, &q);
-        if (d <= 6.0f && d < best) { best = d; h.kind = RH_LINE; h.idx = i; h.at.x = q.x/cam.zoom + cam.x; h.at.y = q.y/cam.zoom + cam.y; }
-    }
-    return h;
-}
-
-static int sel_count(void) { int i, n = 0; for (i = 0; i < nE; i++) n += E[i].sel; return n; }
-static int sel_first(void) { int i; for (i = 0; i < nE; i++) if (E[i].sel) return i; return -1; }
-static void sel_clear(void) { int i; for (i = 0; i < nE; i++) E[i].sel = false; }
-
-/* Rubber-band selection in world coordinates.  cross == false: only elements completely inside `r`
- * (a relation counts when all its points are inside); cross == true: everything `r` touches.
- * A rectangle that is just a click selects nothing.  Returns the number of newly selected elements. */
-static int rubber_select(Rectangle r, bool cross)
-{
-    int i, k, n = 0;
-    if (r.width + r.height < 3.0f/cam.zoom) return 0;
-    for (i = 0; i < nE; i++) {
-        const Elem *e = &E[i];
-        bool hit;
-        if (cross) {
-            hit = CheckCollisionRecs(elem_bounds(e), r);
-        } else if (e->kind == K_REL) {
-            hit = e->npts > 0;
-            for (k = 0; k < e->npts && hit; k++) {
-                float px = e->x + e->pts[k].x, py = e->y + e->pts[k].y;
-                if (px < r.x || py < r.y || px > r.x + r.width || py > r.y + r.height) hit = false;
-            }
-        } else {
-            hit = e->x >= r.x && e->y >= r.y && e->x + e->w <= r.x + r.width && e->y + e->h <= r.y + r.height;
-        }
-        if (hit && !E[i].sel) { E[i].sel = true; n++; }
-    }
-    return n;
-}
-
-static void move_selected(float dx, float dy)
-{
-    int i;
-    for (i = 0; i < nE; i++) if (E[i].sel) { E[i].x += dx; E[i].y += dy; }
-}
-
-/* ---- glued relation endpoints ----
- * UMLet's file format stores no attachment; an endpoint lying on an element's
- * border counts as attached.  When elements move/resize, such endpoints follow. */
-typedef struct { int rel, pt, el; float fx, fy; } Glue;
-static Glue *glue;
-static int nglue, capglue;
-#define STICK_TOL 5.0f
-
-static bool on_border(const Elem *e, float px, float py)
-{
-    float t = STICK_TOL;
-    bool outer = px >= e->x - t && px <= e->x + e->w + t && py >= e->y - t && py <= e->y + e->h + t;
-    bool inner = px > e->x + t && px < e->x + e->w - t && py > e->y + t && py < e->y + e->h - t;
-    return outer && !inner;
-}
-
-static void glue_add(int rel, int pt, int el, float px, float py)
-{
-    Glue *g;
-    if (nglue == capglue) { capglue = capglue ? capglue*2 : 64; glue = xrealloc(glue, capglue*sizeof(Glue)); }
-    g = &glue[nglue++];
-    g->rel = rel; g->pt = pt; g->el = el;
-    g->fx = E[el].w > 0 ? (px - E[el].x)/E[el].w : 0;
-    g->fy = E[el].h > 0 ? (py - E[el].y)/E[el].h : 0;
-}
-
-/* Collect endpoints of unselected relations that lie on the border of a selected element. */
-static void glue_build(void)
-{
-    int i, j, ns = 0, *selv = xrealloc(NULL, (size_t)(nE + 1)*sizeof(int));
-    nglue = 0;
-    for (j = 0; j < nE; j++) if (E[j].sel && E[j].kind != K_REL) selv[ns++] = j;
-    if (ns) {
-        for (i = 0; i < nE; i++) {
-            const Elem *r = &E[i];
-            int k, s;
-            if (r->kind != K_REL || r->sel || r->npts < 2) continue;
-            for (k = 0; k < 2; k++) {
-                int pi = k ? r->npts - 1 : 0;
-                float px = r->x + r->pts[pi].x, py = r->y + r->pts[pi].y;
-                for (s = 0; s < ns; s++)
-                    if (on_border(&E[selv[s]], px, py)) { glue_add(i, pi, selv[s], px, py); break; }
-            }
-        }
-    }
-    free(selv);
-}
-
-static void rel_point_abs(Elem *r, int k, float px, float py)
-{
-    Pt tmp[128]; int i, n = r->npts;
-    if (n > 128) return;
-    for (i = 0; i < n; i++) { tmp[i].x = r->x + r->pts[i].x; tmp[i].y = r->y + r->pts[i].y; }
-    tmp[k].x = px; tmp[k].y = py;
-    rel_set_abs(r, tmp, n);
-}
-
-/* Re-place glued endpoints from their element's current rectangle. */
-static void glue_update(void)
-{
-    int i;
-    for (i = 0; i < nglue; i++) {
-        const Glue *g = &glue[i];
-        const Elem *e = &E[g->el];
-        rel_point_abs(&E[g->rel], g->pt, e->x + g->fx*e->w, e->y + g->fy*e->h);
-    }
-}
-
-static void delete_selected(void)
-{
-    int i, o = 0;
-    for (i = 0; i < nE; i++) {
-        if (E[i].sel) elem_free(&E[i]);
-        else E[o++] = E[i];
-    }
-    nE = o;
-    touch(); dirty = true;
-}
-
-static int cmp_z_asc_idx(const void *pa, const void *pb)
-{
-    unsigned za = E[*(const int *)pa].z, zb = E[*(const int *)pb].z;
-    return za < zb ? -1 : (za > zb ? 1 : 0);
-}
-
-static void duplicate_selected(void)
-{
-    int n0 = nE, i, k, ns = 0, *src = xrealloc(NULL, ((size_t)nE + 1)*sizeof(int));
-    for (i = 0; i < n0; i++) if (E[i].sel) src[ns++] = i;
-    qsort(src, (size_t)ns, sizeof(int), cmp_z_asc_idx);                  /* bottom to top: the copies keep the stacking order */
-    for (k = 0; k < ns; k++) {
-        i = src[k];
-        {
-            int j = elem_add(E[i].id, E[i].x + 20, E[i].y + 20, E[i].w, E[i].h, E[i].text, E[i].tlen);
-            if (E[i].extra) E[j].extra = xstrndup(E[i].extra, strlen(E[i].extra));
-            if (E[i].kind == K_REL) {
-                E[j].npts = E[i].npts;
-                E[j].pts = xrealloc(NULL, E[i].npts*sizeof(Pt));
-                memcpy(E[j].pts, E[i].pts, E[i].npts*sizeof(Pt));
-            }
-            E[j].sel = true;
-        }
-        E[i].sel = false;     /* E may have been reallocated; index stays valid */
-    }
-    free(src);
-    touch(); dirty = true;
 }
 
 /* ------------------------------------------------------- properties editor */
@@ -1721,195 +1458,10 @@ static void editor_input(Elem *e)
     if (changed) { touch(); pending_kind = big ? UC_ACTION : UC_TYPE; dirty = true; }
 }
 
-/* ------------------------------------------------------------------ undo / redo
- * History = list of document states.  A state is an array of pointers to immutable,
- * reference-counted element records; when a state is taken, an element whose content equals
- * the same slot of the previous state shares that record, so a state costs memory only for
- * what changed.  Elements carry a stable uid so selection can follow them across states. */
-
-typedef struct {
-    int ref; size_t bytes;
-    unsigned uid, z;
-    char id[40]; float x, y, w, h;
-    char *text; int tlen; char *extra; Pt *pts; int npts;
-} Rec;
-typedef struct { Rec **r; int n; unsigned id; char *help; int hlen; } Snap;       /* help: the file settings */
-
-#define UNDO_MAX 200
-#define UNDO_BUDGET ((size_t)192 << 20)
-static Snap *hist;
-static int nhist, caphist, hcur = -1;
-static size_t undo_bytes = 0;
-static unsigned snap_serial = 0, saved_id = 0, committed_rev = 0;
-static int last_kind = UC_ACTION;
-static double last_t = -100;
-
-static Rec *rec_new(const Elem *e)
-{
-    Rec *r = xrealloc(NULL, sizeof *r);
-    memset(r, 0, sizeof *r);
-    r->ref = 1;
-    r->uid = e->uid; r->z = e->z;
-    memcpy(r->id, e->id, sizeof r->id);
-    r->x = e->x; r->y = e->y; r->w = e->w; r->h = e->h;
-    r->text = xstrndup(e->text, (size_t)e->tlen); r->tlen = e->tlen;
-    if (e->extra) r->extra = xstrndup(e->extra, strlen(e->extra));
-    if (e->kind == K_REL && e->npts > 0) {
-        r->npts = e->npts;
-        r->pts = xrealloc(NULL, (size_t)e->npts*sizeof(Pt));
-        memcpy(r->pts, e->pts, (size_t)e->npts*sizeof(Pt));
-    }
-    r->bytes = sizeof *r + (size_t)e->tlen + 1 + (e->extra ? strlen(e->extra) + 1 : 0) + (size_t)r->npts*sizeof(Pt);
-    undo_bytes += r->bytes;
-    return r;
-}
-static void rec_unref(Rec *r)
-{
-    if (--r->ref > 0) return;
-    undo_bytes -= r->bytes;
-    free(r->text); free(r->extra); free(r->pts); free(r);
-}
-static bool rec_same(const Rec *r, const Elem *e)
-{
-    int np = e->kind == K_REL ? e->npts : 0;
-    if (r->uid != e->uid || r->z != e->z) return false;
-    if (r->x != e->x || r->y != e->y || r->w != e->w || r->h != e->h || r->tlen != e->tlen) return false;
-    if (strcmp(r->id, e->id) || memcmp(r->text, e->text, (size_t)e->tlen)) return false;
-    if ((r->extra != NULL) != (e->extra != NULL) || (r->extra && strcmp(r->extra, e->extra))) return false;
-    if (r->npts != np || (np && memcmp(r->pts, e->pts, (size_t)np*sizeof(Pt)))) return false;
-    return true;
-}
-static void snap_free(Snap *s)
-{
-    int i;
-    for (i = 0; i < s->n; i++) rec_unref(s->r[i]);
-    free(s->r);
-    if (s->help) { undo_bytes -= (size_t)s->hlen + 1; free(s->help); }
-    memset(s, 0, sizeof *s);
-}
-/* Snapshot the live document, sharing unchanged records with `prev`; returns true if identical to prev. */
-static bool snap_build(Snap *ns, const Snap *prev)
-{
-    int i, j = 0, d;
-    bool same = prev && prev->n == nE && prev->hlen == help_doc()->tlen && !memcmp(prev->help, help.text, (size_t)help.tlen);
-    ns->help = xstrndup(help_doc()->text, (size_t)help.tlen); ns->hlen = help.tlen; undo_bytes += (size_t)help.tlen + 1;
-    ns->n = nE;
-    ns->r = xrealloc(NULL, (size_t)(nE + 1)*sizeof(Rec *));
-    ns->id = ++snap_serial;
-    for (i = 0; i < nE; i++) {
-        Rec *shared = NULL;
-        /* Match against the previous state at the aligned slot, or a few slots ahead (elements
-         * deleted before this one shift the rest); an unmatched element counts as changed in place. */
-        if (prev) {
-            for (d = 0; d < 64 && j + d < prev->n; d++)
-                if (rec_same(prev->r[j + d], &E[i])) { shared = prev->r[j + d]; if (d) same = false; j += d + 1; break; }
-        }
-        if (shared) { ns->r[i] = shared; shared->ref++; }
-        else { ns->r[i] = rec_new(&E[i]); same = false; j++; }
-    }
-    return same;
-}
-
-/* Record the current document as a new history state (no-op if nothing changed). */
-static void undo_commit(int kind, double now)
-{
-    Snap ns;
-    const Snap *prev = hcur >= 0 ? &hist[hcur] : NULL;
-    bool same = snap_build(&ns, prev);
-    committed_rev = rev;
-    if (same) { snap_free(&ns); return; }         /* nothing changed: no new step */
-    TRACE("undo.commit", "kind=%s elements=%d", kind == UC_TYPE ? "typing" : kind == UC_NUDGE ? "nudge" : "action", nE);
-    if ((kind == UC_TYPE || kind == UC_NUDGE) && last_kind == kind && !break_next && hcur > 0 && hcur == nhist - 1 && now - last_t < 1.0) {
-        snap_free(&hist[hcur]);                   /* merge a typing burst into one step */
-        hist[hcur] = ns;
-    } else {
-        while (nhist > hcur + 1) snap_free(&hist[--nhist]);       /* a new change discards the redo branch */
-        if (nhist == caphist) { caphist = caphist ? caphist*2 : 64; hist = xrealloc(hist, (size_t)caphist*sizeof(Snap)); }
-        hist[nhist++] = ns;
-        hcur = nhist - 1;
-        while (nhist > 2 && (nhist > UNDO_MAX || undo_bytes > UNDO_BUDGET)) {   /* forget the oldest steps */
-            snap_free(&hist[0]);
-            memmove(&hist[0], &hist[1], (size_t)(nhist - 1)*sizeof(Snap));
-            nhist--; hcur--;
-        }
-    }
-    last_kind = kind; last_t = now;
-    break_next = (kind == UC_TYPE) && type_break_after;       /* a finished word: the next typing is a new step */
-    type_break_after = false;
-}
-
-/* Forget all history; the current document becomes the saved baseline. */
-static void undo_reset(void)
-{
-    while (nhist > 0) snap_free(&hist[--nhist]);
-    hcur = -1; last_kind = UC_ACTION; last_t = -100;
-    undo_commit(UC_ACTION, 0);
-    saved_id = hist[0].id;
-    modified = false;
-}
-
-static void snap_restore(const Snap *s)
-{
-    int i;
-    clear_all();
-    text_set(help_doc(), s->help, s->hlen);
-    for (i = 0; i < s->n; i++) {
-        const Rec *r = s->r[i];
-        int j = elem_add(r->id, r->x, r->y, r->w, r->h, r->text, r->tlen);
-        E[j].uid = r->uid; E[j].z = r->z;            /* same element as before: keeps its identity and stacking */
-        if (r->extra) E[j].extra = xstrndup(r->extra, strlen(r->extra));
-        if (E[j].kind == K_REL && r->npts > 0) {
-            E[j].npts = r->npts;
-            E[j].pts = xrealloc(NULL, (size_t)r->npts*sizeof(Pt));
-            memcpy(E[j].pts, r->pts, (size_t)r->npts*sizeof(Pt));
-        }
-    }
-}
-
-static bool can_undo(void) { return hcur > 0; }
-static bool can_redo(void) { return hcur >= 0 && hcur < nhist - 1; }
-
-static int cmp_uint(const void *a, const void *b)
-{
-    unsigned x = *(const unsigned *)a, y = *(const unsigned *)b;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
-
-/* Undo/redo keep each element's selection state (moving Circle and undoing does not select its glued arrow, and a
- * deselected diagram stays deselected).  Only elements that were not in the document before the step, i.e. that the
- * step brings back (a deleted class, a pasted group), become selected so you can see what returned. */
-static void undo_goto(int idx)
-{
-    unsigned *all = xrealloc(NULL, ((size_t)nE + 1)*sizeof(unsigned));
-    unsigned *seld = xrealloc(NULL, ((size_t)nE + 1)*sizeof(unsigned));
-    int i, nall = 0, nsel = 0;
-    for (i = 0; i < nE; i++) { all[nall++] = E[i].uid; if (E[i].sel) seld[nsel++] = E[i].uid; }
-    qsort(all, (size_t)nall, sizeof(unsigned), cmp_uint);
-    qsort(seld, (size_t)nsel, sizeof(unsigned), cmp_uint);
-    snap_restore(&hist[idx]);
-    for (i = 0; i < nE; i++) {
-        if (bsearch(&E[i].uid, seld, (size_t)nsel, sizeof(unsigned), cmp_uint)) E[i].sel = true;          /* was selected */
-        else if (!bsearch(&E[i].uid, all, (size_t)nall, sizeof(unsigned), cmp_uint)) E[i].sel = true;     /* came back */
-    }
-    free(all); free(seld);
-    hcur = idx; last_kind = UC_ACTION;
-    committed_rev = rev;
-    modified = hist[idx].id != saved_id;
-    nglue = 0; rb_on = false; ed_focus = false; ed_pos = 0; dirty = true;
-}
-static void do_undo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_undo()) { undo_goto(hcur - 1); TRACE("undo.undo", "at=%d states=%d", hcur, nhist); } }
-static void do_redo(double now) { if (rev != committed_rev) undo_commit(UC_ACTION, now); if (can_redo()) { undo_goto(hcur + 1); TRACE("undo.redo", "at=%d states=%d", hcur, nhist); } }
-
-static bool save_doc(const char *path, double now)
-{
-    if (rev != committed_rev) undo_commit(UC_ACTION, now);
-    if (!save_uxf(path)) { TRACE("file.save_failed", "path=%s", tq(path)); return false; }
-    snprintf(cur_path, sizeof cur_path, "%s", path);
-    TRACE("file.save", "path=%s elements=%d", tq(path), nE);
-    modified = false;
-    saved_id = hcur >= 0 ? hist[hcur].id : 0;
-    return true;
-}
+/* ---- undo / redo: the history is in undo.c; what the window does after the document went back or forward is here ---- */
+static void history_moved(void) { nglue = 0; rb_on = false; ed_focus = false; ed_pos = 0; dirty = true; }
+static void do_undo(double now) { if (undo_back(now)) history_moved(); }
+static void do_redo(double now) { if (undo_forward(now)) history_moved(); }
 
 /* ------------------------------------------------------------------ clipboard
  * Copy puts the selected elements on the clipboard as .uxf text (so it also works between two umlec

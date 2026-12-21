@@ -430,7 +430,14 @@ The single file `dist/umlec.c` has every header once (where it is first included
 | `model` | `Elem`, the document globals (`E`, `nE`, `help`, `cur_path`, `modified`, `rev`, `order_dirty`), text buffers, arrow point editing | util; raylib's header for the types `Color` and `Rectangle` only |
 | `style` | `parse_style`, `style_ensure`: UMLet's markup of the text | model |
 | `uxf` | reading and writing `.uxf` files, `Str` | model |
+| `view` | the camera `cam`, the "draw again" flag `dirty`, `sxf`/`syf`/`to_world` | util; raylib's `Vector2` |
+| `order` | the stacking order `ord[]`: by layer, then by z | model, style |
+| `glue` | arrow ends that lie on an element's border and follow it (`glue_build`, `glue_update`) | model |
+| `pick` | what is under the mouse (`hit_test`, `rel_hit`), the selection, rubber band | model, view, order |
+| `edit` | move, delete, duplicate the selected elements | model, view |
+| `undo` | the history of states, undo/redo, the saved baseline (`save_doc`) | model, uxf |
 
+What the window does after an undo (leave the editor, end a drag) is `do_undo`/`do_redo` in `main_umlec.c`; the module only moves the document (`undo_back`/`undo_forward`).
 None of them opens a window, so a command line tool (`--check`, `--fix`) can use them. The rest of `main_umlec.c` is cut out of it module by module, bottom-up.
 Exported names that are not obviously a module's own carry its prefix (`style_ensure`, `elem_classify`); the others keep their old names for now.
 
