@@ -4480,7 +4480,7 @@ typedef enum { FX_ELEMENT, FX_END } FixKind;
 /* what was changed: an element (idx; rect old -> new) or an arrow end (idx = the arrow, end; point old -> new) */
 typedef struct { FixKind kind; int idx, end; float ox, oy, ow, oh, nx, ny, nw, nh; } FixChange;
 
-/* Fix the open document: every element goes onto the grid of 10 (both edges are rounded); then every arrow end that --check would report
+/* Fix the open document: every element goes onto the grid of 10 (its position and its size are rounded, each to a multiple of 10); then every arrow end that --check would report
  * as off the border or too far (up to 20 px, which also covers what the grid moved) is put ON the border of the nearest element,
  * sliding along its last segment so a straight arrow stays straight. The text of the elements
  * is never touched. Returns the number of changes; *out is a new array (free it), or NULL. */
@@ -4590,8 +4590,8 @@ int fix_document(FixChange **out)
         Elem *e = &E[i];
         float x0, x1, y0, y1;
         if (e->kind == K_REL) continue;
-        x0 = grid10(e->x); x1 = grid10(e->x + e->w); if (x1 - x0 < 10) x1 = x0 + 10;
-        y0 = grid10(e->y); y1 = grid10(e->y + e->h); if (y1 - y0 < 10) y1 = y0 + 10;
+        x0 = grid10(e->x); x1 = x0 + grid10(e->w); if (x1 - x0 < 10) x1 = x0 + 10;       /* the position and the size are rounded, not the two edges: */
+        y0 = grid10(e->y); y1 = y0 + grid10(e->h); if (y1 - y0 < 10) y1 = y0 + 10;       /* a program aims at positions and sizes of 10, so a size that is a few px off must not move the far edge by 10 */
         if (x0 != e->x || y0 != e->y || x1 - x0 != e->w || y1 - y0 != e->h) { e->x = x0; e->y = y0; e->w = x1 - x0; e->h = y1 - y0; touch(); }
     }
     /* 3. every arrow end that is close to an element (the grid moved the borders by 5 px at most) is put ON its border */

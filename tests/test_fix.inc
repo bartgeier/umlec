@@ -63,17 +63,26 @@ APP_TEST(fix, the_end_slides_along_its_last_segment_and_the_arrow_keeps_its_dire
     free(c);
 }
 
-APP_TEST(fix, both_edges_of_an_element_are_rounded_so_an_end_on_its_far_side_follows)
+APP_TEST(fix, the_position_and_the_size_are_rounded_not_the_two_edges)
 {
     FixChange *c = NULL;
     int r;
-    elem_add("UMLClass", 203, 0, 104, 50, "B", 1);             /* x 203..307 */
+    elem_add("UMLClass", 204, 0, 144, 50, "B", 1);             /* meant: x=200 w=140; the right edge is at 348 (the edges would give 200..350 = 150) */
     r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5);
-    parse_pts(&E[r], "307;25;400;25");                         /* the first end is on the right border */
+    parse_pts(&E[r], "348;25;400;25");                         /* the first end is on the right border */
     fix_document(&c);
-    EXPECT_TRUE(E[0].x == 200 && E[0].w == 110);               /* 203..307 -> 200..310 */
-    EXPECT_TRUE(ABSX(r, 0) == 310 && ABSY(r, 0) == 25);
+    EXPECT_TRUE(E[0].x == 200 && E[0].w == 140);
+    EXPECT_TRUE(ABSX(r, 0) == 340 && ABSY(r, 0) == 25);        /* the end follows the border to x=340 */
     EXPECT_EQ(fx_count(), 0);
+    free(c);
+}
+
+APP_TEST(fix, a_size_halfway_between_two_grid_lines_does_not_grow_the_box_by_the_position)
+{
+    FixChange *c = NULL;
+    elem_add("UMLClass", 59, 201, 141, 64, "A", 1);            /* the edges 200 and 265 would give a height of 70 */
+    fix_document(&c);
+    EXPECT_TRUE(E[0].x == 60 && E[0].y == 200 && E[0].w == 140 && E[0].h == 60);
     free(c);
 }
 

@@ -1183,7 +1183,9 @@ the sticking polygon. Moving a box in umlec therefore carries fewer arrow ends t
 sides of a use case). To be decided: make `glue` follow UMLet exactly.
 
 `umlec --fix FILE [--out FILE2]` (`src/fix.c`, headless, tests `tests/test_fix.inc`, three mutations checked):
-1. every non-arrow element goes onto the grid of 10 by rounding BOTH edges (203..307 becomes 200..310), at least 10 big;
+1. every non-arrow element goes onto the grid of 10: its position and its size are rounded, each to a multiple of 10 (at least 10 big). Rounding the two
+   EDGES instead was the first version; the sloppy copy of the garage door showed it growing boxes (edges at 265 and 685 round up: 60 high became 70, 140 wide became 150),
+   because a program aims at positions and sizes of 10, so an error of 4 in each adds up to 8 at the far edge;
 2. every arrow end that is close to an element (more than `ON_BORDER` = 0.75 and at most 20 px from its sticking polygon, so it also covers what
    step 1 moved: 5 px at most) is put ON the border of the nearest element. It slides along its last segment (the line through the end and its
    neighbour) to where that line cuts the polygon, so a horizontal or vertical arrow stays so and a slanted one keeps its angle; if the line does

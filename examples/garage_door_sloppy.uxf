@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1">
+  <zoom_level>10</zoom_level>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>119</x>
+      <y>254</y>
+      <w>21</w>
+      <h>72</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+reset</panel_attributes>
+    <additional_attributes>10.0;62.0;11.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>192</x>
+      <y>345</y>
+      <w>112</w>
+      <h>20</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+motor overload</panel_attributes>
+    <additional_attributes>102.0;10.0;10.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>394</x>
+      <y>132</y>
+      <w>25</w>
+      <h>81</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote</panel_attributes>
+    <additional_attributes>15.0;71.0;10.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>395</x>
+      <y>250</y>
+      <w>22</w>
+      <h>74</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote</panel_attributes>
+    <additional_attributes>12.0;64.0;10.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>327</x>
+      <y>245</y>
+      <w>23</w>
+      <h>80</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote</panel_attributes>
+    <additional_attributes>13.0;10.0;10.0;70.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>324</x>
+      <y>130</y>
+      <w>28</w>
+      <h>83</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote</panel_attributes>
+    <additional_attributes>18.0;10.0;10.0;73.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>194</x>
+      <y>244</y>
+      <w>111</w>
+      <h>93</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+bottom limit</panel_attributes>
+    <additional_attributes>101.0;83.0;10.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>433</x>
+      <y>234</y>
+      <w>120</w>
+      <h>129</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote or timer
+cpos=35,0</panel_attributes>
+    <additional_attributes>110.0;10.0;10.0;119.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>430</x>
+      <y>94</y>
+      <w>117</w>
+      <h>120</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+top limit</panel_attributes>
+    <additional_attributes>10.0;10.0;107.0;110.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>192</x>
+      <y>100</y>
+      <w>116</w>
+      <h>116</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;
+remote</panel_attributes>
+    <additional_attributes>10.0;106.0;106.0;10.0</additional_attributes>
+  </element>
+  <element>
+    <id>Relation</id>
+    <coordinates>
+      <x>105</x>
+      <y>112</y>
+      <w>21</w>
+      <h>101</h>
+    </coordinates>
+    <panel_attributes>lt=-&gt;</panel_attributes>
+    <additional_attributes>11.0;10.0;10.0;91.0</additional_attributes>
+  </element>
+  <element>
+    <id>UMLNote</id>
+    <coordinates>
+      <x>560</x>
+      <y>314</y>
+      <w>168</w>
+      <h>47</h>
+    </coordinates>
+    <panel_attributes>remote = the button on
+the remote control</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>59</x>
+      <y>201</y>
+      <w>137</w>
+      <h>64</h>
+    </coordinates>
+    <panel_attributes>Closed
+--
+entry / motor off</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>297</x>
+      <y>76</y>
+      <w>139</w>
+      <h>63</h>
+    </coordinates>
+    <panel_attributes>Opening
+--
+entry / motor up</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>544</x>
+      <y>202</y>
+      <w>141</w>
+      <h>63</h>
+    </coordinates>
+    <panel_attributes>Open
+--
+entry / start timer</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>303</x>
+      <y>321</y>
+      <w>140</w>
+      <h>59</h>
+    </coordinates>
+    <panel_attributes>Closing
+--
+entry / motor down</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>298</x>
+      <y>199</y>
+      <w>137</w>
+      <h>60</h>
+    </coordinates>
+    <panel_attributes>Stopped
+--
+entry / motor off</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLState</id>
+    <coordinates>
+      <x>64</x>
+      <y>323</y>
+      <w>141</w>
+      <h>63</h>
+    </coordinates>
+    <panel_attributes>Fault
+--
+entry / sound alarm</panel_attributes>
+    <additional_attributes/>
+  </element>
+  <element>
+    <id>UMLSpecialState</id>
+    <coordinates>
+      <x>109</x>
+      <y>101</y>
+      <w>20</w>
+      <h>20</h>
+    </coordinates>
+    <panel_attributes>type=initial</panel_attributes>
+    <additional_attributes/>
+  </element>
+</diagram>
