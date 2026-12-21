@@ -3270,6 +3270,190 @@ bool save_doc(const char *path, double now)
 }
 
 
+/* ---------------- src/textedit.c ---------------- */
+/* textedit.c -- the text cursor and the selection in the Properties box, and the movements and deletions that work on the text of an element. */
+/* textedit.h -- the cursor and selection of the text editor (see textedit.c). */
+#ifndef UMLEC_TEXTEDIT_H
+#define UMLEC_TEXTEDIT_H
+
+extern bool ed_focus;           /* the editor has the keyboard */
+extern int ed_pos;              /* cursor: a byte offset in the text of the element being edited */
+extern int ed_anchor, ed_sel_pos;   /* the selection is [ed_anchor, ed_pos) in either order; ed_anchor < 0: none. ed_sel_pos: where ed_pos was when it was made */
+extern bool ed_drag;            /* the left button went down in the editor and is still held */
+extern bool ed_on_help;         /* the editor got the focus on the file settings (nothing selected) */
+
+int ed_line_start(const Elem *e, int pos);
+int ed_line_end(const Elem *e, int pos);
+int ed_utf8_fix(const Elem *e, int pos);
+bool ed_sel(const Elem *e, int *a, int *b);
+void ed_move(const Elem *e, int np, bool extend);
+void ed_select(const Elem *e, int anchor, int pos);
+bool ed_del_sel(Elem *e);
+int ed_word_left(const Elem *e, int pos);
+int ed_word_right(const Elem *e, int pos);
+void ed_word_range(const Elem *e, int pos, int *a, int *b);
+int ed_prev_char(const Elem *e, int pos);
+int ed_next_char(const Elem *e, int pos);
+char *ed_sel_text(const Elem *e);
+Elem *ed_target(void);
+bool ed_text_selected(void);
+
+#endif
+#include <stdlib.h>
+#include <string.h>
+
+bool ed_focus = false;
+int ed_pos = 0;
+
+
+int ed_line_start(const Elem *e, int pos)
+{
+    while (pos > 0 && e->text[pos - 1] != '\n') pos--;
+    return pos;
+}
+int ed_line_end(const Elem *e, int pos)
+{
+    while (pos < e->tlen && e->text[pos] != '\n') pos++;
+    return pos;
+}
+int ed_utf8_fix(const Elem *e, int pos)
+{
+    while (pos > 0 && pos < e->tlen && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos--;
+    return pos;
+}
+
+/* ---- text selection in the editor ----
+ * The selection is [anchor, ed_pos) in either order.  `ed_anchor` < 0 = none.  Code elsewhere sets ed_pos directly (focus, new
+ * element, ...) without knowing about the selection, so a selection only counts while ed_pos still equals the position it was made
+ * at AND it belongs to the same element: anything else silently drops it. */
+int ed_anchor = -1, ed_sel_pos = -1;
+static unsigned ed_sel_uid = 0;
+bool ed_drag = false;                          /* the left button went down in the editor and is still held */
+bool ed_sel(const Elem *e, int *a, int *b)
+{
+    if (ed_anchor < 0 || ed_sel_uid != e->uid || ed_sel_pos != ed_pos || ed_anchor > e->tlen || ed_pos > e->tlen || ed_anchor == ed_pos) return false;
+    *a = ed_anchor < ed_pos ? ed_anchor : ed_pos; *b = ed_anchor < ed_pos ? ed_pos : ed_anchor;
+    return true;
+}
+/* Move the cursor to `np`; with `extend` the selection grows from where it started, otherwise it is dropped. */
+void ed_move(const Elem *e, int np, bool extend)
+{
+    int a, b;
+    if (extend && ed_anchor >= 0 && ed_sel_uid == e->uid && ed_sel_pos == ed_pos && ed_anchor <= e->tlen) { /* keep the anchor */ }
+    else if (extend) ed_anchor = ed_pos;
+    else ed_anchor = -1;
+    (void)a; (void)b;
+    ed_pos = np; ed_sel_pos = np; ed_sel_uid = e->uid;
+}
+void ed_select(const Elem *e, int anchor, int pos) { ed_anchor = anchor; ed_pos = pos; ed_sel_pos = pos; ed_sel_uid = e->uid; }
+/* Remove the selected text; the cursor goes to where it was. Returns true if something was removed. */
+bool ed_del_sel(Elem *e)
+{
+    int a, b;
+    if (!ed_sel(e, &a, &b)) return false;
+    text_remove(e, a, b - a);
+    ed_pos = a; ed_anchor = -1; ed_sel_pos = a; ed_sel_uid = e->uid;
+    return true;
+}
+/* character classes for word movement: 0 blank, 1 word (letters, digits, _, anything non-ASCII), 2 punctuation */
+static int ed_cls(unsigned char c) { return (c == ' ' || c == '\t' || c == '\n') ? 0 : ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80) ? 1 : 2; }
+int ed_word_left(const Elem *e, int pos)
+{
+    while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == 0) pos--;
+    if (pos > 0) { int c = ed_cls((unsigned char)e->text[pos - 1]); while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == c) pos--; }
+    return pos;
+}
+int ed_word_right(const Elem *e, int pos)
+{
+    if (pos < e->tlen) { int c = ed_cls((unsigned char)e->text[pos]); if (c) while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == c) pos++; }
+    while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == 0 && e->text[pos] != '\n') pos++;
+    return pos;
+}
+/* the run of same-class characters around pos (double-click): [*a, *b) */
+void ed_word_range(const Elem *e, int pos, int *a, int *b)
+{
+    int c;
+    if (pos >= e->tlen || e->text[pos] == '\n') { if (pos > 0 && e->text[pos - 1] != '\n') pos--; else { *a = *b = pos; return; } }
+    c = ed_cls((unsigned char)e->text[pos]);
+    *a = pos; *b = pos + 1;
+    while (*a > 0 && e->text[*a - 1] != '\n' && ed_cls((unsigned char)e->text[*a - 1]) == c) (*a)--;
+    while (*b < e->tlen && e->text[*b] != '\n' && ed_cls((unsigned char)e->text[*b]) == c) (*b)++;
+}
+int ed_prev_char(const Elem *e, int pos) { if (pos > 0) { pos--; while (pos > 0 && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos--; } return pos; }
+int ed_next_char(const Elem *e, int pos) { if (pos < e->tlen) { pos++; while (pos < e->tlen && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos++; } return pos; }
+/* the selected text as a NUL-terminated copy (caller frees), or NULL */
+char *ed_sel_text(const Elem *e)
+{
+    int a, b; char *t;
+    if (!ed_sel(e, &a, &b)) return NULL;
+    t = xrealloc(NULL, (size_t)(b - a) + 1);
+    memcpy(t, e->text + a, (size_t)(b - a)); t[b - a] = 0;
+    return t;
+}
+/* Is there selected text in the focused editor right now? (the global Ctrl+C / Ctrl+X then mean "copy / cut this text") */
+bool ed_on_help = false;              /* the editor got the focus on the file settings (nothing selected) */
+/* What the Properties box edits: the one selected element; with nothing selected the file settings; NULL for several. */
+Elem *ed_target(void)
+{
+    int i = -1, k;
+    for (k = 0; k < nE; k++) if (E[k].sel) { if (i >= 0) return NULL; i = k; }
+    return i >= 0 ? &E[i] : help_doc();
+}
+bool ed_text_selected(void)
+{
+    int a, b;
+    Elem *t = ed_target();
+    return ed_focus && t && ed_sel(t, &a, &b);
+}
+
+/* ---------------- src/clipboard.c ---------------- */
+/* clipboard.c -- copy and paste of elements as .uxf text (the part that does not need the window).
+ * Copy puts the selected elements on the clipboard as .uxf text (so it also works between two umlec
+ * windows, or from a text editor); paste adds them back shifted by 20 units, cascading on repeated
+ * pastes, and selects them.  Cut = copy + delete.  All changes go through touch(), so they are undoable. */
+/* clipboard.h -- copy and paste of elements (see clipboard.c). */
+#ifndef UMLEC_CLIPBOARD_H
+#define UMLEC_CLIPBOARD_H
+
+extern char *clip_buf;
+extern int paste_n;
+int clip_store(void);                       /* serialise the selection into clip_buf; returns how many elements (0: nothing selected) */
+int clip_insert(const char *xml);           /* insert the elements of .uxf text and make them the selection; returns how many were added */
+
+#endif
+#include <stdlib.h>
+
+char *clip_buf = NULL;      /* our own copy of the last Ctrl+C (used when the OS clipboard holds something else) */
+int paste_n = 0;            /* pastes since the last copy: the offset grows by 20 units each time */
+
+/* Serialise the selection into clip_buf; returns the number of elements copied (0 = nothing selected). */
+int clip_store(void)
+{
+    int i, n = 0;
+    Str b;
+    for (i = 0; i < nE; i++) n += E[i].sel;
+    if (!n) return 0;
+    b = uxf_to_string(true);
+    free(clip_buf);
+    clip_buf = b.s;
+    paste_n = 0;
+    return n;
+}
+
+/* Insert the elements of .uxf text and make them the selection; returns how many were added. */
+int clip_insert(const char *xml)
+{
+    int n0 = nE, i, n;
+    float off = 20.0f*(float)(paste_n + 1);
+    if (!clip_has_diagram(xml)) return 0;
+    n = uxf_parse(xml, off, off, true);
+    if (!n) return 0;
+    paste_n++;
+    for (i = 0; i < n0; i++) E[i].sel = false;
+    touch(); dirty = true; ed_focus = false;
+    return n;
+}
+
 /* ---------------- src/main_umlec.c ---------------- */
 /* main_umlec.c -- umlec: a small native UMLet-style UML editor.
  * (The single-file distribution dist/umlec.c is GENERATED from this file by tools/make_single.py; never edit that one.)
@@ -23019,109 +23203,7 @@ static void do_export(float scale)
 
 /* ------------------------------------------------------- properties editor */
 
-static bool ed_focus = false;
-static int ed_pos = 0;
-
-static int line_start(const Elem *e, int pos)
-{
-    while (pos > 0 && e->text[pos - 1] != '\n') pos--;
-    return pos;
-}
-static int line_end(const Elem *e, int pos)
-{
-    while (pos < e->tlen && e->text[pos] != '\n') pos++;
-    return pos;
-}
-static int utf8_fix(const Elem *e, int pos)
-{
-    while (pos > 0 && pos < e->tlen && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos--;
-    return pos;
-}
 static bool key_rep(int k) { return IsKeyPressed(k) || IsKeyPressedRepeat(k); }
-
-/* ---- text selection in the editor ----
- * The selection is [anchor, ed_pos) in either order.  `ed_anchor` < 0 = none.  Code elsewhere sets ed_pos directly (focus, new
- * element, ...) without knowing about the selection, so a selection only counts while ed_pos still equals the position it was made
- * at AND it belongs to the same element: anything else silently drops it. */
-static int ed_anchor = -1, ed_sel_pos = -1;
-static unsigned ed_sel_uid = 0;
-static bool ed_drag = false;                          /* the left button went down in the editor and is still held */
-static bool ed_sel(const Elem *e, int *a, int *b)
-{
-    if (ed_anchor < 0 || ed_sel_uid != e->uid || ed_sel_pos != ed_pos || ed_anchor > e->tlen || ed_pos > e->tlen || ed_anchor == ed_pos) return false;
-    *a = ed_anchor < ed_pos ? ed_anchor : ed_pos; *b = ed_anchor < ed_pos ? ed_pos : ed_anchor;
-    return true;
-}
-/* Move the cursor to `np`; with `extend` the selection grows from where it started, otherwise it is dropped. */
-static void ed_move(const Elem *e, int np, bool extend)
-{
-    int a, b;
-    if (extend && ed_anchor >= 0 && ed_sel_uid == e->uid && ed_sel_pos == ed_pos && ed_anchor <= e->tlen) { /* keep the anchor */ }
-    else if (extend) ed_anchor = ed_pos;
-    else ed_anchor = -1;
-    (void)a; (void)b;
-    ed_pos = np; ed_sel_pos = np; ed_sel_uid = e->uid;
-}
-static void ed_select(const Elem *e, int anchor, int pos) { ed_anchor = anchor; ed_pos = pos; ed_sel_pos = pos; ed_sel_uid = e->uid; }
-/* Remove the selected text; the cursor goes to where it was. Returns true if something was removed. */
-static bool ed_del_sel(Elem *e)
-{
-    int a, b;
-    if (!ed_sel(e, &a, &b)) return false;
-    text_remove(e, a, b - a);
-    ed_pos = a; ed_anchor = -1; ed_sel_pos = a; ed_sel_uid = e->uid;
-    return true;
-}
-/* character classes for word movement: 0 blank, 1 word (letters, digits, _, anything non-ASCII), 2 punctuation */
-static int ed_cls(unsigned char c) { return (c == ' ' || c == '\t' || c == '\n') ? 0 : ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80) ? 1 : 2; }
-static int ed_word_left(const Elem *e, int pos)
-{
-    while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == 0) pos--;
-    if (pos > 0) { int c = ed_cls((unsigned char)e->text[pos - 1]); while (pos > 0 && ed_cls((unsigned char)e->text[pos - 1]) == c) pos--; }
-    return pos;
-}
-static int ed_word_right(const Elem *e, int pos)
-{
-    if (pos < e->tlen) { int c = ed_cls((unsigned char)e->text[pos]); if (c) while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == c) pos++; }
-    while (pos < e->tlen && ed_cls((unsigned char)e->text[pos]) == 0 && e->text[pos] != '\n') pos++;
-    return pos;
-}
-/* the run of same-class characters around pos (double-click): [*a, *b) */
-static void ed_word_range(const Elem *e, int pos, int *a, int *b)
-{
-    int c;
-    if (pos >= e->tlen || e->text[pos] == '\n') { if (pos > 0 && e->text[pos - 1] != '\n') pos--; else { *a = *b = pos; return; } }
-    c = ed_cls((unsigned char)e->text[pos]);
-    *a = pos; *b = pos + 1;
-    while (*a > 0 && e->text[*a - 1] != '\n' && ed_cls((unsigned char)e->text[*a - 1]) == c) (*a)--;
-    while (*b < e->tlen && e->text[*b] != '\n' && ed_cls((unsigned char)e->text[*b]) == c) (*b)++;
-}
-static int ed_prev_char(const Elem *e, int pos) { if (pos > 0) { pos--; while (pos > 0 && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos--; } return pos; }
-static int ed_next_char(const Elem *e, int pos) { if (pos < e->tlen) { pos++; while (pos < e->tlen && ((unsigned char)e->text[pos] & 0xC0) == 0x80) pos++; } return pos; }
-/* the selected text as a NUL-terminated copy (caller frees), or NULL */
-static char *ed_sel_text(const Elem *e)
-{
-    int a, b; char *t;
-    if (!ed_sel(e, &a, &b)) return NULL;
-    t = xrealloc(NULL, (size_t)(b - a) + 1);
-    memcpy(t, e->text + a, (size_t)(b - a)); t[b - a] = 0;
-    return t;
-}
-/* Is there selected text in the focused editor right now? (the global Ctrl+C / Ctrl+X then mean "copy / cut this text") */
-static bool ed_on_help = false;              /* the editor got the focus on the file settings (nothing selected) */
-/* What the Properties box edits: the one selected element; with nothing selected the file settings; NULL for several. */
-static Elem *ed_target(void)
-{
-    int i = -1, k;
-    for (k = 0; k < nE; k++) if (E[k].sel) { if (i >= 0) return NULL; i = k; }
-    return i >= 0 ? &E[i] : help_doc();
-}
-static bool ed_text_selected(void)
-{
-    int a, b;
-    Elem *t = ed_target();
-    return ed_focus && t && ed_sel(t, &a, &b);
-}
 
 /* Shortcut keys are bound to the LETTER on the key cap, not to the physical position: raylib reports
  * physical (US-position) keys, so on a QWERTZ keyboard the key labelled Z arrives as KEY_Y.
@@ -23164,12 +23246,12 @@ static int ed_pos_from_mouse(const Elem *e, Rectangle ed, Vector2 m)
     char buf[512];
     if (line < 0) line = 0;
     for (i = 0; i < line; i++) {
-        int le = line_end(e, pos);
+        int le = ed_line_end(e, pos);
         if (le >= e->tlen) break;
         pos = le + 1;
     }
     {
-        int le = line_end(e, pos), best = pos;
+        int le = ed_line_end(e, pos), best = pos;
         float bestd = 1e30f; int k;
         for (k = pos; k <= le; k++) {
             int n = k - pos; float w, d;
@@ -23240,20 +23322,20 @@ static void editor_input(Elem *e)
         if (ed_sel(e, &sa, &sb) && !shift && !ctrl) ed_move(e, sb, false);
         else ed_move(e, ctrl ? ed_word_right(e, ed_pos) : ed_next_char(e, ed_pos), shift);
     }
-    if (key_rep(KEY_HOME)) ed_move(e, ctrl ? 0 : line_start(e, ed_pos), shift);
-    if (key_rep(KEY_END)) ed_move(e, ctrl ? e->tlen : line_end(e, ed_pos), shift);
+    if (key_rep(KEY_HOME)) ed_move(e, ctrl ? 0 : ed_line_start(e, ed_pos), shift);
+    if (key_rep(KEY_END)) ed_move(e, ctrl ? e->tlen : ed_line_end(e, ed_pos), shift);
     if (key_rep(KEY_UP)) {
-        int ls = line_start(e, ed_pos), col = ed_pos - ls;
+        int ls = ed_line_start(e, ed_pos), col = ed_pos - ls;
         if (ls > 0) {
-            int ps = line_start(e, ls - 1), plen = ls - 1 - ps;
-            ed_move(e, utf8_fix(e, ps + (col < plen ? col : plen)), shift);
+            int ps = ed_line_start(e, ls - 1), plen = ls - 1 - ps;
+            ed_move(e, ed_utf8_fix(e, ps + (col < plen ? col : plen)), shift);
         } else ed_move(e, 0, shift);
     }
     if (key_rep(KEY_DOWN)) {
-        int ls = line_start(e, ed_pos), col = ed_pos - ls, le = line_end(e, ed_pos);
+        int ls = ed_line_start(e, ed_pos), col = ed_pos - ls, le = ed_line_end(e, ed_pos);
         if (le < e->tlen) {
-            int ns = le + 1, nlen = line_end(e, ns) - ns;
-            ed_move(e, utf8_fix(e, ns + (col < nlen ? col : nlen)), shift);
+            int ns = le + 1, nlen = ed_line_end(e, ns) - ns;
+            ed_move(e, ed_utf8_fix(e, ns + (col < nlen ? col : nlen)), shift);
         } else ed_move(e, e->tlen, shift);
     }
     (void)ch;
@@ -23270,36 +23352,7 @@ static void do_redo(double now) { if (undo_forward(now)) history_moved(); }
  * windows, or from a text editor); paste adds them back shifted by 20 units, cascading on repeated
  * pastes, and selects them.  Cut = copy + delete.  All changes go through touch(), so they are undoable. */
 
-static char *clip_buf = NULL;      /* our own copy of the last Ctrl+C (used when the OS clipboard holds something else) */
-static int paste_n = 0;            /* pastes since the last copy: the offset grows by 20 units each time */
-
-/* Serialise the selection into clip_buf; returns the number of elements copied (0 = nothing selected). */
-static int clip_store(void)
-{
-    int i, n = 0;
-    Str b;
-    for (i = 0; i < nE; i++) n += E[i].sel;
-    if (!n) return 0;
-    b = uxf_to_string(true);
-    free(clip_buf);
-    clip_buf = b.s;
-    paste_n = 0;
-    return n;
-}
-
-/* Insert the elements of .uxf text and make them the selection; returns how many were added. */
-static int clip_insert(const char *xml)
-{
-    int n0 = nE, i, n;
-    float off = 20.0f*(float)(paste_n + 1);
-    if (!clip_has_diagram(xml)) return 0;
-    n = uxf_parse(xml, off, off, true);
-    if (!n) return 0;
-    paste_n++;
-    for (i = 0; i < n0; i++) E[i].sel = false;
-    touch(); dirty = true; ed_focus = false;
-    return n;
-}
+/* (clip_buf, paste_n, clip_store and clip_insert are in clipboard.c; below is what needs the window) */
 
 static void clip_copy_ui(void)
 {
@@ -23470,7 +23523,7 @@ static int place_template(const Elem *t, float x, float y)
     E[i].sel = true;
     touch(); dirty = true;
     ed_on_help = false;
-    ed_focus = true; ed_pos = line_end(&E[i], 0);       /* typing edits the first line (the name) */
+    ed_focus = true; ed_pos = ed_line_end(&E[i], 0);       /* typing edits the first line (the name) */
     return i;
 }
 
@@ -23572,7 +23625,7 @@ static void draw_panel(int W, int H)
             p = nl + 1;
         }
         if (ed_focus && fmod(GetTime(), 1.0) < 0.6) {
-            int ls = line_start(e, ed_pos), l, k = 0; char buf[512]; int n = ed_pos - ls;
+            int ls = ed_line_start(e, ed_pos), l, k = 0; char buf[512]; int n = ed_pos - ls;
             float cx;
             for (l = 0; k < ls; k++) if (e->text[k] == '\n') l++;
             if (n > 511) n = 511;
@@ -26233,7 +26286,7 @@ int main(int argc, char **argv)
                 if (!ed_focus) { ed_pos = np; ed_anchor = -1; }                      /* the first click only places the cursor */
                 ed_focus = true; ed_on_help = ee == &help;
                 if (clicks == 2) { int a, b; ed_word_range(ee, np, &a, &b); if (b > a) ed_select(ee, a, b); else ed_move(ee, np, false); }          /* double click: the word */
-                else if (clicks >= 3) { int a = line_start(ee, np), b = line_end(ee, np); ed_select(ee, a, b); clicks = 3; }                         /* triple click: the line */
+                else if (clicks >= 3) { int a = ed_line_start(ee, np), b = ed_line_end(ee, np); ed_select(ee, a, b); clicks = 3; }                         /* triple click: the line */
                 else { ed_move(ee, np, shift); ed_drag = true; }                    /* Shift+click extends the selection; dragging selects */
             }
         }

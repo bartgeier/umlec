@@ -436,7 +436,10 @@ The single file `dist/umlec.c` has every header once (where it is first included
 | `pick` | what is under the mouse (`hit_test`, `rel_hit`), the selection, rubber band | model, view, order |
 | `edit` | move, delete, duplicate the selected elements | model, view |
 | `undo` | the history of states, undo/redo, the saved baseline (`save_doc`) | model, uxf |
+| `textedit` | the text cursor and selection of the Properties box (`ed_pos`, `ed_move`, word and character steps, `ed_target`) | model |
+| `clipboard` | `clip_store` / `clip_insert`: elements as `.uxf` text and back | model, uxf, view, textedit |
 
+The keyboard and mouse side of the editor (`editor_input`, `key_for`) and the calls of the operating system clipboard (`clip_copy_ui`, `clip_paste_ui`) stay in `main_umlec.c` until the input and rendering parts become modules.
 What the window does after an undo (leave the editor, end a drag) is `do_undo`/`do_redo` in `main_umlec.c`; the module only moves the document (`undo_back`/`undo_forward`).
 None of them opens a window, so a command line tool (`--check`, `--fix`) can use them. The rest of `main_umlec.c` is cut out of it module by module, bottom-up.
 Exported names that are not obviously a module's own carry its prefix (`style_ensure`, `elem_classify`); the others keep their old names for now.
