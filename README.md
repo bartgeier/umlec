@@ -16,6 +16,10 @@ It is **not** made by the UMLet authors.
 Ready-made programs for Linux (x86-64) and Windows are on the [releases page](https://github.com/bartgeier/umlec/releases).
 A downloaded Linux file is not executable yet: run `chmod +x umlec-linux-x86_64` once, then start it.
 
+**Install on Linux** (for your user, no `sudo`): `./umlec-linux-x86_64 --install` copies the program to `~/.local/bin/umlec` and adds an entry
+to the launcher menu (a standard `.desktop` file in `~/.local/share/applications`, found by GNOME, KDE, Xfce and Hyprland launchers alike).
+`umlec --uninstall` removes both. The folder is yours, so the **Check for update** button can replace the program there by itself.
+
 ## Build and run
 
 **Quick way:** the single file `dist/umlec.c` contains everything. You only need a C compiler.
@@ -83,6 +87,7 @@ umlec [file.uxf ...] [--line-width N] [--export out.png [--export-scale S]]
 | `--export out.png` | draw the diagram to a picture and quit |
 | `--export-scale S` | size of the exported picture, for example `2` |
 | `--no-update-check` | do not look for a newer release at start |
+| `--install`, `--uninstall` | Linux: copy the program to `~/.local/bin` and add it to the launcher menu, or remove both again |
 | `--version`, `--help` | print the version, or this list of options, and quit (an unknown option is an error, exit status 2) |
 | `--trace FILE` | record what the program does (`-` prints it) |
 | `--check file.uxf ...` | no window: list the arrow ends that do not connect the way UMLet will read them, elements off the grid of 10, arrow points off the grid, and arrows that are almost but not quite horizontal or vertical; exit status 0 = nothing found, 1 = something found, 2 = a file could not be read |

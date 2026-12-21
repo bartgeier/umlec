@@ -50,6 +50,7 @@
 #include "update.h"
 #include "check.h"
 #include "fix.h"
+#include "install.h"
 
 #define PI_F      3.14159265f
 #define TOOL_H    44            /* toolbar height (px) */
@@ -2359,6 +2360,8 @@ static const char *const CMDLINE[][3] = {
     { "umlec --fix file.uxf --out fixed.uxf", "the same, into a copy; the original stays", "" },
     { "exit status of --check and --fix", "0 ok, 1 something found or left, 2 unreadable file", "" },
     { "Other", NULL, NULL },
+    { "umlec --install", "copy to ~/.local/bin, add to the launcher menu", "" },
+    { "umlec --uninstall", "remove what --install made", "" },
     { "umlec --version", "print the version and quit", "" },
     { "umlec --help", "print this list and quit", "" },
     { "umlec --trace trace.log file.uxf", "record what the program does (- prints it)", "" } };
@@ -3349,6 +3352,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
         else if (!strcmp(argv[a], "--help") || !strcmp(argv[a], "-h")) { print_help(); return 0; }
+        else if (!strcmp(argv[a], "--install")) return install_main(false);
+        else if (!strcmp(argv[a], "--uninstall")) return install_main(true);
         else if (!strcmp(argv[a], "--fix") && a + 1 < argc) { const char *f = argv[++a], *o = (a + 2 < argc && !strcmp(argv[a + 1], "--out")) ? argv[a + 2] : NULL; return fix_file(f, o); }
         else if (!strcmp(argv[a], "--check")) { int first = ++a; while (a < argc && strncmp(argv[a], "--", 2)) a++; return check_files(a - first, argv + first); }
         else if (!strcmp(argv[a], "--check-updates")) check_updates = true;

@@ -1230,3 +1230,15 @@ the lines of `check_document()` for the OPEN diagram (the same text as `umlec --
 says how many changes were made and what is left for a person. There is deliberately NO button that runs `--fix` on the file: that overwrites the file
 and cannot be undone. The page reuses `help_open` (so the sheet behind is blocked like for the other Help pages) and `kw_scroll`; the
 test option `--help-page 3` opens it. Tests: `check_button_fix_all`, `check_fix_is_one_undo_step`, `check_line_selects_element`.
+
+## 65. `umlec --install` and `--uninstall` (2026-12-21)
+
+`src/install.c`, Linux only (elsewhere it says so, exit 2; the whole body is under `#if defined(__linux__)` so the Windows cross build is unchanged). `--install` copies
+the running program (`/proc/self/exe`) to `~/.local/bin/umlec` through `umlec.new` and a rename (not when it IS that file: then only the entry is rewritten) and writes
+`$XDG_DATA_HOME/applications/umlec.desktop` (default `~/.local/share`) with `Exec=<the installed path> %f`, `Categories=Development;` (one main category,
+else the menus show it twice), no MimeType (`.uxf` has no registered type) and no Icon yet. It notes when `~/.local/bin` is not on the PATH (the entry
+works anyway). Why `~/.local/bin` and not `/usr/local/bin`: the self-update replaces the file by a rename in the same folder, which needs a folder the
+user owns. A path with `" \ $ `` ` `` or a line break is refused (the `Exec=` line cannot hold it); a space gets quotes. `--uninstall` removes both files and says so
+when there is nothing. The functions take the home folder and the data folder as parameters, so the tests (`tests/test_install.inc`, 6) never touch the real
+home: **a manual test must set BOTH `HOME` and `XDG_DATA_HOME`** (a fake HOME alone overwrote and then deleted the real launcher entry once, because the
+desktop session sets `XDG_DATA_HOME`; it was restored). Not done: an icon (idea: embedded for the window, `Icon=` needs a file under `~/.local/share/icons`).
