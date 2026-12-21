@@ -14,8 +14,12 @@ typedef enum {
     CK_OFF_BORDER,      /* the end is stuck to an element but not ON its border: a gap or an overlap (dist = how far) */
     CK_NOT_STUCK,       /* the end is close to an element (dist px) but not close enough: it will not follow it */
     CK_AMBIGUOUS,       /* the end is stuck to two elements at once (el, el2) */
-    CK_OFF_GRID         /* the position or size of an element is not a multiple of the grid of 10 (el; rel = -1) */
+    CK_OFF_GRID,        /* the position or size of an element is not a multiple of the grid of 10 (el; rel = -1) */
+    CK_POINT_OFF_GRID,  /* a point between the two ends of an arrow is not on the grid of 10 (rel = el = the arrow; end = the point's index) */
+    CK_NOT_STRAIGHT     /* a segment of an arrow is almost horizontal or vertical but not quite (rel = el = the arrow; end = the segment's first point; dist = px off) */
 } CkKind;
+#define STRAIGHT_MAX 10.0f      /* a segment that is less than this off an axis, and at least STRAIGHT_LEN long, was meant to be straight */
+#define STRAIGHT_LEN 20.0f
 
 typedef struct { CkKind kind; int rel, end, el, el2; float dist; } CkIssue;   /* indexes into E[]; end: 0 = first point, 1 = last point */
 

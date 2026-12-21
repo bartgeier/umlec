@@ -151,3 +151,35 @@ APP_TEST(check, the_command_line_check_gives_an_exit_status)
     EXPECT_EQ(status, 2);
     remove(file);
 }
+
+APP_TEST(check, an_almost_horizontal_segment_is_reported_with_how_far_it_is_off)
+{
+    CkIssue *a = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5), n;
+    parse_pts(&E[r], "10;20;300;24");
+    n = check_document(&a);
+    EXPECT_EQ(n, 1);
+    EXPECT_TRUE(a[0].kind == CK_NOT_STRAIGHT && a[0].rel == r && a[0].end == 0 && a[0].dist == 4.0f);
+    free(a);
+}
+
+APP_TEST(check, a_slanted_segment_of_10_or_more_or_a_short_one_is_left_alone)
+{
+    CkIssue *a = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5);
+    parse_pts(&E[r], "10;20;300;30");                          /* 10 px: a slant someone drew */
+    EXPECT_EQ(check_document(&a), 0); free(a); a = NULL;
+    parse_pts(&E[r], "10;20;25;24");                           /* only 15 long: too short to say */
+    EXPECT_EQ(check_document(&a), 0); free(a);
+}
+
+APP_TEST(check, a_point_between_the_ends_must_be_on_the_grid)
+{
+    CkIssue *a = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 200, "lt=->", 5), n;
+    parse_pts(&E[r], "10;20;153;60;300;100");                  /* the middle point (153, 60) */
+    n = check_document(&a);
+    EXPECT_EQ(n, 1);
+    EXPECT_TRUE(a[0].kind == CK_POINT_OFF_GRID && a[0].rel == r && a[0].end == 1);
+    free(a);
+}

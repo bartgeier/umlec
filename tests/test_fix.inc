@@ -164,3 +164,50 @@ APP_TEST(fix, the_command_line_fix_writes_the_file_or_a_copy_and_gives_an_exit_s
     EXPECT_EQ(status, 2);
     remove(file); remove(copy);
 }
+
+APP_TEST(fix, an_almost_horizontal_arrow_is_made_horizontal_on_a_grid_line)
+{
+    FixChange *c = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5);
+    parse_pts(&E[r], "10;16;300;20");                          /* the arrow of State_Machine_Target: 4 px off */
+    fix_document(&c);
+    EXPECT_TRUE(ABSY(r, 0) == 20 && ABSY(r, 1) == 20 && ABSX(r, 0) == 10 && ABSX(r, 1) == 300);
+    EXPECT_EQ(fx_count(), 0);
+    free(c);
+}
+
+APP_TEST(fix, a_middle_point_goes_onto_the_grid_and_the_slant_beside_it_goes_too)
+{
+    FixChange *c = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 300, "lt=->", 5), n;
+    parse_pts(&E[r], "10;20;153;22;151;200");                  /* the middle point is 3 and 2 px off; its segments are 3 px off horizontal / 2 px off vertical */
+    n = fix_document(&c);
+    EXPECT_TRUE(ABSX(r, 1) == 150 && ABSY(r, 1) == 20);
+    EXPECT_TRUE(ABSX(r, 2) == 150 && ABSY(r, 2) == 200);       /* the last point follows its vertical segment */
+    EXPECT_TRUE(n >= 2);
+    EXPECT_EQ(fx_count(), 0);
+    free(c);
+}
+
+APP_TEST(fix, a_real_slant_of_ten_or_more_is_not_touched)
+{
+    FixChange *c = NULL;
+    int r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5);
+    parse_pts(&E[r], "10;20;300;60");
+    EXPECT_EQ(fix_document(&c), 0);
+    EXPECT_TRUE(ABSY(r, 0) == 20 && ABSY(r, 1) == 60);
+    free(c);
+}
+
+APP_TEST(fix, an_end_that_is_straightened_is_still_put_on_its_border)
+{
+    FixChange *c = NULL;
+    int r;
+    elem_add("UMLClass", 0, 0, 100, 60, "A", 1);              /* the right border is x=100 */
+    r = elem_add("Relation", 0, 0, 400, 100, "lt=->", 5);
+    parse_pts(&E[r], "100;26;300;30");                         /* on the border, but 4 px off horizontal */
+    fix_document(&c);
+    EXPECT_TRUE(ABSX(r, 0) == 100 && ABSY(r, 0) == 30 && ABSY(r, 1) == 30);
+    EXPECT_EQ(fx_count(), 0);
+    free(c);
+}

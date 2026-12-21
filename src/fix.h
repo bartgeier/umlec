@@ -3,7 +3,7 @@
 #define UMLEC_FIX_H
 #include "check.h"
 
-typedef enum { FX_ELEMENT, FX_END } FixKind;
+typedef enum { FX_ELEMENT, FX_END, FX_POINT } FixKind;   /* FX_POINT: a point between the ends (end = its index) */
 /* what was changed: an element (idx; rect old -> new) or an arrow end (idx = the arrow, end; point old -> new) */
 typedef struct { FixKind kind; int idx, end; float ox, oy, ow, oh, nx, ny, nw, nh; } FixChange;
 

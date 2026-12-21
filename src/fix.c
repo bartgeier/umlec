@@ -82,7 +82,7 @@ int fix_document(FixChange **out)
 {
     FixChange *a = NULL;
     int n = 0, cap = 0, i, end;
-    Pt *orig = xrealloc(NULL, (size_t)(2*nE + 2)*sizeof(Pt));            /* [2*arrow + end]: where the end was */
+    Pt *orig = xrealloc(NULL, ((size_t)nE*REL_MAX_PTS + 1)*sizeof(Pt)); /* [arrow*REL_MAX_PTS + point]: where each point was */
     Pt *r0 = xrealloc(NULL, ((size_t)nE + 1)*sizeof(Pt));                /* elements: x, y before */
     Pt *s0 = xrealloc(NULL, ((size_t)nE + 1)*sizeof(Pt));                /* elements: w, h before */
 
@@ -91,7 +91,18 @@ int fix_document(FixChange **out)
     for (i = 0; i < nE; i++) {
         const Elem *r = &E[i];
         if (r->kind != K_REL || r->npts < 2) continue;
-        for (end = 0; end < 2; end++) orig[2*i + end] = rel_abs_pt(r, end ? r->npts - 1 : 0);
+        for (end = 0; end < r->npts && end < REL_MAX_PTS; end++) orig[(size_t)i*REL_MAX_PTS + end] = rel_abs_pt(r, end);
+    }
+    /* 1b. every arrow point is read the way UMLet reads it: the whole-number part of the arrow's position plus the whole-number part of the point
+     * (a file at zoom 80% has half-pixels, e.g. 667.5 + 12.5 = 680, which UMLet sees as 667 + 12 = 679). The file we write holds whole numbers, so this
+     * is what the arrow will mean afterwards, and every later step has to work with exactly that. */
+    for (i = 0; i < nE; i++) {
+        Elem *r = &E[i];
+        Pt s[REL_MAX_PTS];
+        int k, changed = 0;
+        if (r->kind != K_REL || r->npts < 2 || r->npts > REL_MAX_PTS) continue;
+        for (k = 0; k < r->npts; k++) { Pt o = rel_abs_pt(r, k); s[k] = rel_end_abs(r, k); if (o.x != s[k].x || o.y != s[k].y) changed = 1; }
+        if (changed) rel_set_abs(r, s, r->npts);
     }
     /* 2. every element on the grid: both edges are rounded */
     for (i = 0; i < nE; i++) {
@@ -101,6 +112,24 @@ int fix_document(FixChange **out)
         x0 = grid10(e->x); x1 = x0 + grid10(e->w); if (x1 - x0 < 10) x1 = x0 + 10;       /* the position and the size are rounded, not the two edges: */
         y0 = grid10(e->y); y1 = y0 + grid10(e->h); if (y1 - y0 < 10) y1 = y0 + 10;       /* a program aims at positions and sizes of 10, so a size that is a few px off must not move the far edge by 10 */
         if (x0 != e->x || y0 != e->y || x1 - x0 != e->w || y1 - y0 != e->h) { e->x = x0; e->y = y0; e->w = x1 - x0; e->h = y1 - y0; touch(); }
+    }
+    /* 2b. the points between the ends go onto the grid, and a segment that is almost horizontal or vertical is made exactly so (both
+     * points get the grid line nearest to their mean): a program, or a drag at another zoom, leaves 1 to 9 px of slant that UMLet shows as a crooked arrow.
+     * The ends are put back on their borders in step 3. */
+    for (i = 0; i < nE; i++) {
+        Elem *r = &E[i];
+        Pt s[REL_MAX_PTS];
+        int k, n_pts = r->npts, changed = 0;
+        if (r->kind != K_REL || n_pts < 2 || n_pts > REL_MAX_PTS) continue;
+        for (k = 0; k < n_pts; k++) s[k] = rel_abs_pt(r, k);
+        for (k = 1; k < n_pts - 1; k++) { s[k].x = grid10(s[k].x); s[k].y = grid10(s[k].y); }
+        for (k = 0; k < n_pts - 1; k++) {
+            float dx = fabsf(s[k+1].x - s[k].x), dy = fabsf(s[k+1].y - s[k].y);
+            if (dy > 0 && dy < STRAIGHT_MAX && dx >= STRAIGHT_LEN) { s[k].y = s[k+1].y = grid10((s[k].y + s[k+1].y)/2); }
+            else if (dx > 0 && dx < STRAIGHT_MAX && dy >= STRAIGHT_LEN) { s[k].x = s[k+1].x = grid10((s[k].x + s[k+1].x)/2); }
+        }
+        for (k = 0; k < n_pts; k++) { Pt o = rel_abs_pt(r, k); if (o.x != s[k].x || o.y != s[k].y) changed = 1; }
+        if (changed) rel_set_abs(r, s, n_pts);
     }
     /* 3. every arrow end that is close to an element (the grid moved the borders by 5 px at most) is put ON its border */
     for (i = 0; i < nE; i++) {
@@ -126,9 +155,14 @@ int fix_document(FixChange **out)
     /* what changed */
     for (i = 0; i < nE; i++) {
         if (E[i].kind == K_REL) {
-            for (end = 0; end < 2 && E[i].npts >= 2; end++) {
-                Pt now = rel_abs_pt(&E[i], end ? E[i].npts - 1 : 0), was = orig[2*i + end];
-                if (now.x != was.x || now.y != was.y) { FixChange c = { FX_END, i, end, was.x, was.y, 0, 0, now.x, now.y, 0, 0 }; fix_add(&a, &n, &cap, c); }
+            int k, np = E[i].npts < REL_MAX_PTS ? E[i].npts : REL_MAX_PTS;
+            for (k = 0; k < np; k++) {
+                Pt now = rel_abs_pt(&E[i], k), was = orig[(size_t)i*REL_MAX_PTS + k];
+                if (now.x != was.x || now.y != was.y) {
+                    FixChange c = { FX_END, i, 0, was.x, was.y, 0, 0, now.x, now.y, 0, 0 };
+                    if (k == 0) c.end = 0; else if (k == E[i].npts - 1) c.end = 1; else { c.kind = FX_POINT; c.end = k; }
+                    fix_add(&a, &n, &cap, c);
+                }
             }
         } else if (r0[i].x != E[i].x || r0[i].y != E[i].y || s0[i].x != E[i].w || s0[i].y != E[i].h) {
             FixChange c = { FX_ELEMENT, i, 0, r0[i].x, r0[i].y, s0[i].x, s0[i].y, E[i].x, E[i].y, E[i].w, E[i].h };
@@ -148,6 +182,8 @@ void fix_describe(const FixChange *c, char *buf, size_t n)
     t[j] = 0;
     if (c->kind == FX_ELEMENT)
         snprintf(buf, n, "#%d %s \"%s\": x=%g y=%g w=%g h=%g  ->  x=%g y=%g w=%g h=%g", c->idx + 1, e->id, t, c->ox, c->oy, c->ow, c->oh, c->nx, c->ny, c->nw, c->nh);
+    else if (c->kind == FX_POINT)
+        snprintf(buf, n, "#%d point %d: (%g, %g)  ->  (%g, %g)", c->idx + 1, c->end + 1, c->ox, c->oy, c->nx, c->ny);
     else
         snprintf(buf, n, "#%d %s end: (%g, %g)  ->  (%g, %g)", c->idx + 1, c->end ? "last" : "first", c->ox, c->oy, c->nx, c->ny);
 }

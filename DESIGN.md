@@ -1174,7 +1174,10 @@ What `--check` reports (`src/check.c`, headless; unit tests `tests/test_check.in
 - an end that sticks (less than 9) but is not ON the border (more than half a pixel off): a gap or an overlap, with the distance;
 - an end that is 9 to 20 px from an element: too far to stick, it will not follow the element;
 - an end that sticks to two elements at once;
-- an element whose x, y, width or height is not a multiple of 10.
+- an element whose x, y, width or height is not a multiple of 10;
+- a point between the two ends of an arrow that is not on the grid of 10 (UMLet puts every point it draws there);
+- a segment of an arrow that is almost horizontal or vertical but not quite (1 to 9 px off, at least 20 px long). This came from the real files in `examples/abc`
+  (the user: "it is not horizontal and seems not to match the raster ... I had to create a new arrow often"): `hub_connected / report` ran from (2350, 1356) to (2640, 1360).
 Ends that are far from everything are free ends and are not reported. `umlec --check a.uxf b.uxf`: 0 nothing found, 1 found, 2 unreadable.
 On `examples/diagrams.uxf` (a real diagram, 309 elements) it lists 21 arrow ends 10 to 40 px from a box (before the 20 px limit was set).
 
@@ -1186,6 +1189,11 @@ sides of a use case). To be decided: make `glue` follow UMLet exactly.
 1. every non-arrow element goes onto the grid of 10: its position and its size are rounded, each to a multiple of 10 (at least 10 big). Rounding the two
    EDGES instead was the first version; the sloppy copy of the garage door showed it growing boxes (edges at 265 and 685 round up: 60 high became 70, 140 wide became 150),
    because a program aims at positions and sizes of 10, so an error of 4 in each adds up to 8 at the far edge;
+1b. before that, every arrow point is read the way UMLet reads it: whole part of the arrow's position + whole part of the point (a file at zoom 80% has half pixels:
+   667.5 + 12.5 = 680 in umlec's floats, 667 + 12 = 679 for UMLet). The file we write holds whole numbers, so this is what the arrow means afterwards; without it
+   step 3 worked in floats and put an end on a border by 1 px that was then 1 px off again after saving (it made 6 arrows in `State_Machine_Target` crooked);
+1c. the points between the ends go onto the grid of 10, and a segment that is almost horizontal or vertical (`STRAIGHT_MAX` 10, `STRAIGHT_LEN` 20) is made exactly so:
+   both its points get the grid line nearest to their mean. Slants of 10 or more are drawn on purpose and stay. The ends are put back on their borders by the next step;
 2. every arrow end that is close to an element (more than `ON_BORDER` = 0.75 and at most 20 px from its sticking polygon, so it also covers what
    step 1 moved: 5 px at most) is put ON the border of the nearest element. It slides along its last segment (the line through the end and its
    neighbour) to where that line cuts the polygon, so a horizontal or vertical arrow stays so and a slanted one keeps its angle; if the line does

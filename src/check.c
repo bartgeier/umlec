@@ -93,6 +93,20 @@ int check_document(CkIssue **out)
             } else if (near_d <= 20.0f) ck_add(&a, &n, &cap, CK_NOT_STUCK, i, end, near_el, -1, near_d);
         }
     }
+    for (i = 0; i < nE; i++) {                                         /* the points of an arrow between the ends, and the segments */
+        const Elem *r = &E[i];
+        if (r->kind != K_REL || r->npts < 2 || r->npts > REL_MAX_PTS) continue;
+        for (k = 1; k < r->npts - 1; k++) {
+            Pt p = rel_end_abs(r, k);
+            if (fmodf(p.x, 10) != 0 || fmodf(p.y, 10) != 0) ck_add(&a, &n, &cap, CK_POINT_OFF_GRID, i, k, i, -1, 0);
+        }
+        for (k = 0; k < r->npts - 1; k++) {
+            Pt p = rel_end_abs(r, k), q = rel_end_abs(r, k + 1);
+            float dx = fabsf(q.x - p.x), dy = fabsf(q.y - p.y);
+            if (dy > 0 && dy < STRAIGHT_MAX && dx >= STRAIGHT_LEN) ck_add(&a, &n, &cap, CK_NOT_STRAIGHT, i, k, i, -1, dy);
+            else if (dx > 0 && dx < STRAIGHT_MAX && dy >= STRAIGHT_LEN) ck_add(&a, &n, &cap, CK_NOT_STRAIGHT, i, k, i, -1, dx);
+        }
+    }
     *out = a;
     return n;
 }
@@ -120,6 +134,17 @@ void check_describe(const CkIssue *c, char *buf, size_t n)
         describe_elem(&E[c->el2], c->el2, b, sizeof b);
         snprintf(buf, n, "#%d %s end: stuck to %s and to %s at the same time", c->rel + 1, c->end ? "last" : "first", a, b);
         break;
+    case CK_POINT_OFF_GRID: {
+        Pt p = rel_end_abs(&E[c->rel], c->end);
+        snprintf(buf, n, "#%d point %d (%g, %g): not on the grid of 10", c->rel + 1, c->end + 1, p.x, p.y);
+        break;
+    }
+    case CK_NOT_STRAIGHT: {
+        Pt p = rel_end_abs(&E[c->rel], c->end), q = rel_end_abs(&E[c->rel], c->end + 1);
+        snprintf(buf, n, "#%d segment %d-%d (%g, %g) to (%g, %g): %.0f px off %s - not quite %s", c->rel + 1, c->end + 1, c->end + 2, p.x, p.y, q.x, q.y, c->dist,
+                 fabsf(q.y - p.y) < fabsf(q.x - p.x) ? "horizontal" : "vertical", fabsf(q.y - p.y) < fabsf(q.x - p.x) ? "horizontal" : "vertical");
+        break;
+    }
     default:
         snprintf(buf, n, "%s: position or size is not a multiple of 10 (x=%g y=%g w=%g h=%g)", a, E[c->el].x, E[c->el].y, E[c->el].w, E[c->el].h);
     }
