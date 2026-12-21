@@ -1155,3 +1155,36 @@ panel), so the strip is gray while dragging; the program redraws at the final si
 (they repaint the WHOLE window gray at every step). A live redraw during the drag would need the drawing block of the main loop (which also
 handles the buttons: `GuiButton` returns clicks) to be callable from the window procedure; not done, because a second call could trigger an
 action twice. To be confirmed in the VM.
+
+## 62. `umlec --check`: does the diagram connect the way UMLet reads it (2026-12-21, branch check-fix)
+
+Why: a `.uxf` drawn by a program (an AI) showed arrows that moved with their boxes but did not touch them. UMLet's file has no field for
+"this arrow end belongs to that box": it works it out from the coordinates, so a program must put every end exactly where UMLet looks.
+
+What UMLet does (read in `third_party/umlet-src`, `Stickables.java`, `StickingPolygon.java`, `RelationPointList.java`):
+- Only the FIRST and the LAST point of an arrow can stick.
+- A point sticks to an element when its distance to the element's *sticking polygon* is LESS than 9 (`DEFAULT_GRID_SIZE - 1`). The distance is
+  the one to the nearest line segment of that polygon, inside or outside. A point that sticks to two elements follows both.
+- The polygon is the rectangle of the element, except for a use case (an octagon: `w/4, w*3/4, h/4, h*3/4`), an actor, a package, an interface,
+  a timer and the sync bars (their own shapes). The check knows the rectangle and the use case octagon; the others use the rectangle (approximate).
+- The position of a point is `int(x of the arrow) + int(x of the point)`: a decimal part is cut off (towards zero), not rounded.
+- Elements are 10-grid objects: UMLet computes with whole numbers and the 9 px reach assumes a grid of 10.
+
+What `--check` reports (`src/check.c`, headless; unit tests `tests/test_check.inc`, two mutations checked: 10 instead of 9, rounding instead of cutting):
+- an end that sticks (less than 9) but is not ON the border (more than half a pixel off): a gap or an overlap, with the distance;
+- an end that is 9 to 20 px from an element: too far to stick, it will not follow the element;
+- an end that sticks to two elements at once;
+- an element whose x, y, width or height is not a multiple of 10.
+Ends that are far from everything are free ends and are not reported. `umlec --check a.uxf b.uxf`: 0 nothing found, 1 found, 2 unreadable.
+On `examples/diagrams.uxf` (a real diagram, 309 elements) it lists 21 arrow ends 10 to 40 px from a box (before the 20 px limit was set).
+
+Known difference, not changed: the EDITOR's own glue (`src/glue.c`, section 5) keeps ends within 5 of the bounding rectangle, UMLet within 9 of
+the sticking polygon. Moving a box in umlec therefore carries fewer arrow ends than in UMLet (6 to 8 px away, and ends near the slanted
+sides of a use case). To be decided: make `glue` follow UMLet exactly.
+Not done yet: `--fix`.
+
+Scripting in UMLet files (asked 2026-12-21; nothing is closed by `--check`): UMLet has two kinds. (1) `customelement=` in the text of an element, followed by
+drawing commands (`drawLine(..)`, `drawRectangle(..)` ... with fg, bg, lt, lw): a small language read by `CustomDrawingParserImpl`, nothing is compiled.
+umlec lists the key as known but does not draw the commands yet (they show as text). (2) Java classes compiled at run time (`CustomElementCompiler`):
+not possible here. Both live only in the text of an element, which umlec keeps unchanged. Rule for `--fix`: it changes coordinates, sizes and arrow points,
+never the text. Open idea: draw the `customelement=` commands in the renderer; an AI could use them for any shape.

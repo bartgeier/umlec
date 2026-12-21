@@ -83,6 +83,7 @@ umlec [file.uxf ...] [--line-width N] [--export out.png [--export-scale S]]
 | `--export out.png` | draw the diagram to a picture and quit |
 | `--export-scale S` | size of the exported picture, for example `2` |
 | `--trace FILE` | record what the program does (`-` prints it) |
+| `--check file.uxf ...` | no window: list the arrow ends that do not connect the way UMLet will read them, and elements off the grid of 10; exit status 0 = nothing found, 1 = something found, 2 = a file could not be read |
 
 Press **F1** or use **Help** in the toolbar for the table of keyboard shortcuts and mouse actions. **Help > Keywords for elements** lists the lines you can put into the text of an element (`bg=`, `lw=`, `valign=`, `lt=->`, ...); click one to copy it, then paste it with Ctrl+V.
 
