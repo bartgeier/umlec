@@ -10,8 +10,9 @@
 No window is opened. The tests that need files make a temporary folder `umlec_test_tmp` in the working directory and remove it.
 
 - Framework: [utest.h](https://github.com/sheredom/utest.h) (public domain), copied unchanged from commit `fc4715d`.
-- `tests.c` is one translation unit with the application (its functions are `static`): it includes `../umlec.c` with `main` renamed,
-  then the `test_*.inc` files. Those are not compiled on their own.
+- `tests.c` is one translation unit with `src/main_umlec.c` (its remaining functions are `static`): it includes it with `main` renamed,
+  then the `test_*.inc` files. Those are not compiled on their own. The modules (`src/MODULES`) are linked in as separate files, so
+  their exported names can be used directly and their `static` helpers cannot.
 - Write a test with `APP_TEST(set, name) { ... }`: it starts with one empty untitled tab, nothing selected, no dialog open
   (`reset_world()` in `tests.c`; add any new global state there). Use `EXPECT_TRUE`, `EXPECT_EQ`, `EXPECT_STREQ`, `ASSERT_*`.
 - New topic file: add its `#include` in `tests.c`.

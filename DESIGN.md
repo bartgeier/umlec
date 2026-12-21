@@ -411,11 +411,28 @@ Known gaps / next steps:
 
 | Path | Role |
 |---|---|
-| `src/main_umlec.c`, `src/font_data.h` | The whole application: ONE translation unit (D4). Includes `../amalgam/...`. |
+| `src/*.h` + `src/*.c` (a pair per module) | The parts of the program, listed in dependency order in `src/MODULES`; each is compiled on its own. See 6.2. |
+| `src/main_umlec.c`, `src/font_data.h` | What is not yet a module: the window, the main loop, drawing, dialogs, tabs, update. Includes the module headers and `../amalgam/...`. |
 | `amalgam/` | raylib + raygui as one generated file (`tools/amalgamate.py`). Not in git. |
 | `dist/umlec.c` | GENERATED single file for others (`./build.sh single`). Never edited. |
 | `tests/` | `tests.c` includes `src/main_umlec.c` (main renamed) and the `test_*.inc` files; utest.h. |
 | `tools/` | Generators, UI-test helpers (Xvfb, XSendEvent), release check. |
+
+### 6.2 Modules (started 2026-12-21)
+
+A module is a header with the interface and a `.c` file with the implementation; what the header does not declare is `static` in the `.c`.
+`src/MODULES` lists them, dependencies first; `build.sh`, `tools/release_check.py` and `tools/make_single.py` read that list.
+The single file `dist/umlec.c` has every header once (where it is first included) followed by the `.c` files in that order, then `main_umlec.c`.
+
+| Module | Holds | Knows |
+|---|---|---|
+| `util` | checked allocation, `clampf`, `snap`/`GRID`, the trace log (`TRACE`, `tq`), `ui_now` | libc |
+| `model` | `Elem`, the document globals (`E`, `nE`, `help`, `cur_path`, `modified`, `rev`, `order_dirty`), text buffers, arrow point editing | util; raylib's header for the types `Color` and `Rectangle` only |
+| `style` | `parse_style`, `style_ensure`: UMLet's markup of the text | model |
+| `uxf` | reading and writing `.uxf` files, `Str` | model |
+
+None of them opens a window, so a command line tool (`--check`, `--fix`) can use them. The rest of `main_umlec.c` is cut out of it module by module, bottom-up.
+Exported names that are not obviously a module's own carry its prefix (`style_ensure`, `elem_classify`); the others keep their old names for now.
 
 The application is compiled BEFORE `windows.h` and cannot include it. The few Windows calls it needs
 live in the amalgam: `amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill`, `amalgam_ExePath`.

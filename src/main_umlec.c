@@ -32,11 +32,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "util.h"                     /* the parts of the program; each has its own .h and .c (src/MODULES) */
+#include "model.h"
+#include "style.h"
+#include "uxf.h"
+
 #ifndef UMLEC_VERSION
 #define UMLEC_VERSION "0.1.11"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define PI_F      3.14159265f
-#define GRID      10.0f
 #define TOOL_H    44            /* toolbar height (px) */
 #define TAB_H     28            /* tab bar height (px), directly below the toolbar */
 #define TB_H      (TOOL_H + TAB_H)   /* everything above the canvas */
@@ -49,466 +53,25 @@
 #define ZMAX      4.0f
 #define LOD_TEXT  0.40f         /* below this zoom, element text is not drawn */
 
-/* ------------------------------------------------------------------ model */
 
-typedef enum { K_BOX, K_NOTE, K_REL } Kind;
-typedef enum { SH_RECT, SH_ELLIPSE, SH_ROUND, SH_NONE, SH_ACTOR, SH_SPECIAL } Shape;
-typedef enum { ST_NONE, ST_INITIAL, ST_FINAL, ST_DECISION, ST_TERMINATION, ST_FLOWFINAL, ST_HISTORY, ST_HISTORY_DEEP } SpecialType;
-typedef struct { float x, y; } Pt;
-typedef struct { int off, len; unsigned char divider, underline, bold, italic; } Ln;
-
-typedef struct {
-    char id[40];                 /* UMLet element id, preserved on save */
-    Kind kind;
-    Shape shape;
-    float x, y, w, h;            /* world units (UMLet zoom 100%) */
-    char *text; int tlen, tcap;  /* panel_attributes */
-    char *extra;                 /* additional_attributes (non-relations, kept raw) */
-    Pt *pts; int npts;           /* relations: points relative to (x,y) */
-    bool sel;
-    unsigned uid;                /* stable identity for undo/redo (never reused, not saved in .uxf) */
-    unsigned z;                  /* stacking inside a layer: higher = on top. UMLet files list elements top-first. */
-    /* parsed from text (cache) */
-    bool parsed;
-    Ln *ln; int nln;
-    Color fg, bg;
-    bool hasbg, classHeader;
-    unsigned char dashed;        /* line style, UMLet's lt=: 0 solid, 1 dashed (.), 2 dotted (..) */
-    int layer;                   /* UMLet `layer=`: higher layers are drawn on top (default 0, arrows 1) */
-    int stype;                   /* SpecialType, from `type=` of UMLSpecialState */
-    float lw;
-    int halign;                  /* 0 left, 1 center, 2 right */
-    bool wrap;                   /* style=wordwrap: long lines are wrapped at the width of the element (UMLet) */
-    bool halign_set;             /* halign= was given: it then holds for the whole element (otherwise states and classes switch to left after the first `--`) */
-    int valign;                  /* 0 top, 1 center, 2 bottom (UMLet: states / use cases default to center, the rest to top) */
-    int etx_off[4], etx_len[4];  /* relation end texts m1 m2 r1 r2: where the value is in `text` (len 0 = none) */
-    short epx[5], epy[5];        /* their displacements (m1pos= m2pos= r1pos= r2pos=) and that of the middle text (cpos=) */
-    unsigned char cbase;         /* cbase= for the middle text: 1 up, 2 down, 4 right, 8 left */
-    int ltok, rtok;              /* relation end symbols: 0 none,1 open,2 hollow tri,3 filled tri,4 hollow dia,5 filled dia */
-} Elem;
-
-static Elem *E;
-static int nE, capE;
-static unsigned uid_counter = 0;
-static unsigned z_counter = 0;
-/* The "file settings": UMLet's <help_text> section - free text stored in the diagram file (it can hold lines such as
- * fontfamily= / fontsize= and notes). Shown and edited in the Properties box while nothing is selected. It is kept in an Elem
- * only so that the text editor works on it unchanged; it is never part of E[] and never drawn on the sheet. */
-#define HELP_UID 0xFFFFFFFFu
-/* Shown when a diagram has no <help_text> (UMLet's rule): comment lines to uncomment, one per choice. Unchanged, it is not saved. */
-#define SETTINGS_DEFAULT "// fontsize=14\n// fontfamily=SansSerif\n// fontfamily=Serif\n// fontfamily=Monospaced"
-static Elem help;
+/* ------------------------------------------------------- window and view state (the diagram itself is in model.c) */
 static struct { float x, y, zoom; } cam = { 0, 0, 1 };
-
-static char cur_path[1024] = "";
 static bool title_dirty = true;       /* window title needs refreshing */
 static bool autofit = false;          /* keep the whole diagram in view when the window resizes */
-static double ui_now = 0;             /* time of the current frame (set by main; 0 in the unit tests) */
-static bool modified = false;
-static unsigned rev = 0;               /* bumped on every document change; undo commits when it moved */
 enum { UC_ACTION, UC_TYPE, UC_NUDGE }; /* undo step kinds: a burst of typing, or of arrow-key nudges, merges into one step */
 static int pending_kind = UC_ACTION;
 static bool type_break_after = false;  /* the last typed character ended a word: the NEXT typing starts a new undo step */
 static bool break_next = false;
-static bool order_dirty = true;        /* the layer-sorted draw order must be rebuilt */
-static void touch(void) { modified = true; rev++; order_dirty = true; }
 static bool dirty = true;        /* scene needs re-render */
 static int vis_count = 0;
 static char status[160] = "";
 static double status_until = 0;
 
-static void *xrealloc(void *p, size_t n)
-{
-    void *q = realloc(p, n ? n : 1);
-    if (!q) { fprintf(stderr, "out of memory\n"); exit(1); }
-    return q;
-}
-static char *xstrndup(const char *s, size_t n)
-{
-    char *r = xrealloc(NULL, n + 1);
-    memcpy(r, s, n); r[n] = 0;
-    return r;
-}
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
-static float snap(float v) { return roundf(v/GRID)*GRID; }
-/* ---- tracing (--trace FILE, "-" = stderr): one line for every decision the program takes ----
- *      <seconds> <event> key=value ...      Off unless asked for; then TRACE() costs one test of a pointer.
- * For bug reports and for the UI tests. It contains file paths and pieces of diagram text. */
-static FILE *trace_f = NULL;
-#if defined(__GNUC__)
-__attribute__((format(printf, 2, 3)))
-#endif
-static void trace_line(const char *event, const char *fmt, ...)
-{
-    va_list ap;
-    if (!trace_f) return;
-    fprintf(trace_f, "%9.3f %-16s ", ui_now, event);
-    va_start(ap, fmt); vfprintf(trace_f, fmt, ap); va_end(ap);
-    fputc('\n', trace_f);
-    fflush(trace_f);                                    /* the last lines matter most when something goes wrong */
-}
-#define TRACE(...) do { if (trace_f) trace_line(__VA_ARGS__); } while (0)
-/* a string as a quoted one-line value, long ones cut; several may be used in one TRACE() */
-static const char *tq(const char *s)
-{
-    static char buf[4][200]; static int k = 0;
-    char *o = buf[k = (k + 1) % 4]; int n = 0, i;
-    o[n++] = '"';
-    for (i = 0; s && s[i] && n < 150; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (c == '\n' || c == '\r' || c == '\t') { o[n++] = '\\'; o[n++] = c == '\n' ? 'n' : c == '\r' ? 'r' : 't'; }
-        else if (c == '"' || c == '\\') { o[n++] = '\\'; o[n++] = (char)c; }
-        else o[n++] = (char)c;
-    }
-    if (s && s[i]) { while (n > 1 && ((unsigned char)o[n - 1] & 0xC0) == 0x80) n--; if (n > 1 && (unsigned char)o[n - 1] >= 0xC0) n--; o[n++] = '.'; o[n++] = '.'; o[n++] = '.'; }
-    o[n++] = '"'; o[n] = 0;
-    return o;
-}
 static void set_status(const char *msg)
 {
     snprintf(status, sizeof status, "%.*s", (int)sizeof status - 1, msg);
     status_until = ui_now + 4.0;
     TRACE("status", "msg=%s", tq(msg));
-}
-
-/* true if `t` looks like diagram text produced by Copy (or a .uxf file's contents) */
-static bool clip_has_diagram(const char *t) { return t && strstr(t, "<diagram") && strstr(t, "<element>"); }
-
-/* ---- text buffer of an element ---- */
-static void text_set(Elem *e, const char *s, int n)
-{
-    if (n + 1 > e->tcap) { e->tcap = n + 17; e->text = xrealloc(e->text, e->tcap); }
-    memcpy(e->text, s, n); e->text[n] = 0; e->tlen = n; e->parsed = false;
-}
-static void text_insert(Elem *e, int pos, const char *s, int n)
-{
-    if (e->tlen + n + 1 > e->tcap) { e->tcap = (e->tlen + n + 1)*2; e->text = xrealloc(e->text, e->tcap); }
-    memmove(e->text + pos + n, e->text + pos, e->tlen - pos + 1);
-    memcpy(e->text + pos, s, n);
-    e->tlen += n; e->parsed = false;
-}
-static void text_remove(Elem *e, int pos, int n)
-{
-    memmove(e->text + pos, e->text + pos + n, e->tlen - pos - n + 1);
-    e->tlen -= n; e->parsed = false;
-}
-
-static Elem *help_doc(void)
-{
-    if (!help.text) { text_set(&help, SETTINGS_DEFAULT, (int)strlen(SETTINGS_DEFAULT)); help.uid = HELP_UID; }
-    return &help;
-}
-
-/* ---- element lifecycle ---- */
-static void classify(Elem *e)
-{
-    e->kind = K_BOX; e->shape = SH_RECT;
-    if (!strcmp(e->id, "Relation")) e->kind = K_REL;
-    else if (!strcmp(e->id, "UMLNote")) e->kind = K_NOTE;
-    else if (!strcmp(e->id, "UMLUseCase")) e->shape = SH_ELLIPSE;
-    else if (!strcmp(e->id, "UMLState")) e->shape = SH_ROUND;
-    else if (!strcmp(e->id, "Text")) e->shape = SH_NONE;
-    else if (!strcmp(e->id, "UMLActor")) e->shape = SH_ACTOR;
-    else if (!strcmp(e->id, "UMLSpecialState")) e->shape = SH_SPECIAL;
-    e->classHeader = !strcmp(e->id, "UMLClass");
-}
-
-static int elem_add(const char *id, float x, float y, float w, float h, const char *txt, int tlen)
-{
-    Elem *e;
-    if (tlen < 0) tlen = (int)strlen(txt);                       /* -1: a NUL-terminated string */
-    while (tlen > 0 && txt[tlen - 1] == '\0') tlen--;            /* a length that counts the terminating NUL must not leave one inside the text */
-    if (nE == capE) { capE = capE ? capE*2 : 256; E = xrealloc(E, capE*sizeof(Elem)); }
-    e = &E[nE];
-    memset(e, 0, sizeof *e);
-    snprintf(e->id, sizeof e->id, "%s", id);
-    e->x = x; e->y = y; e->w = w; e->h = h;
-    classify(e);
-    order_dirty = true;
-    e->uid = ++uid_counter;
-    e->z = ++z_counter;                           /* new elements go on top */
-    text_set(e, txt, tlen);
-    return nE++;
-}
-
-static void elem_free(Elem *e)
-{
-    free(e->text); free(e->extra); free(e->ln); free(e->pts);
-}
-static void clear_all(void)
-{
-    int i;
-    order_dirty = true;
-    for (i = 0; i < nE; i++) elem_free(&E[i]);
-    nE = 0;
-    if (help.text) text_set(&help, SETTINGS_DEFAULT, (int)strlen(SETTINGS_DEFAULT));
-}
-
-static void parse_pts(Elem *e, const char *s)
-{
-    int cnt = 0; const char *p = s;
-    float v[256];
-    while (*p && cnt < 256) {
-        char *end;
-        v[cnt++] = (float)strtod(p, &end);
-        if (end == p) break;
-        p = end; if (*p == ';') p++;
-    }
-    e->npts = cnt/2;
-    free(e->pts);
-    e->pts = xrealloc(NULL, (e->npts ? e->npts : 1)*sizeof(Pt));
-    for (cnt = 0; cnt < e->npts; cnt++) { e->pts[cnt].x = v[2*cnt]; e->pts[cnt].y = v[2*cnt + 1]; }
-    if (e->npts < 2) {        /* make sure a relation always has a line */
-        e->npts = 2;
-        e->pts = xrealloc(e->pts, 2*sizeof(Pt));
-        e->pts[0] = (Pt){ 10, e->h/2 }; e->pts[1] = (Pt){ e->w - 10, e->h/2 };
-    }
-}
-
-/* ---------------------------------------------------------- style parsing */
-
-static const char *PROP_KEYS[] = {
-    "lt", "bg", "fg", "lw", "type", "halign", "valign", "layer", "group", "transparency",
-    "fontsize", "fontfamily", "customelement", "title", "tick", "symbol", "obj", "m1", "m2",
-    "m1pos", "m2pos", "r1", "r2", "r1pos", "r2pos", "cpos", "cbase", "template", "colors", "style", "autoresize",
-    NULL
-};
-static bool is_prop(const char *s, int n, int *keylen)
-{
-    int k, i;
-    for (k = 0; k < n && ((s[k] >= 'a' && s[k] <= 'z') || (s[k] >= '0' && s[k] <= '9')); k++) {}
-    if (k == 0 || k >= n || s[k] != '=') return false;
-    for (i = 0; PROP_KEYS[i]; i++)
-        if ((int)strlen(PROP_KEYS[i]) == k && !strncmp(PROP_KEYS[i], s, k)) { *keylen = k; return true; }
-    return false;
-}
-
-/* UMLet colour names (the RGB values of its default theme).  Matching ignores case, underscores and quotes, so
- * light_gray, lightGray and LIGHT_GRAY are all the same colour.  "transparent" and "none" have alpha 0. */
-static bool color_lookup(const char *s, int n, Color *out)
-{
-    static const struct { const char *name; Color c; } names[] = {
-        {"black", {0,0,0,255}}, {"white", {255,255,255,255}}, {"red", {255,0,0,255}}, {"green", {0,255,0,255}},
-        {"blue", {0,0,255,255}}, {"yellow", {255,255,0,255}}, {"magenta", {255,0,255,255}}, {"orange", {255,165,0,255}},
-        {"cyan", {0,255,255,255}}, {"pink", {255,175,175,255}}, {"gray", {120,120,120,255}}, {"lightgray", {200,200,200,255}},
-        {"darkgray", {70,70,70,255}}, {"transparent", {255,255,255,0}}, {"none", {255,255,255,0}}, {NULL, {0,0,0,0}}
-    };
-    char buf[32]; int i, o = 0;
-    while (n > 0 && (s[0] == '\'' || s[0] == ' ')) { s++; n--; }
-    while (n > 0 && (s[n - 1] == '\'' || s[n - 1] == ' ' || s[n - 1] == '\r')) n--;
-    if (n >= 7 && s[0] == '#') {
-        unsigned v = 0;
-        for (i = 1; i < 7; i++) {
-            char c = s[i]; int d = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
-            if (d < 0) return false;
-            v = v*16 + (unsigned)d;
-        }
-        *out = (Color){ (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v, 255 };
-        return true;
-    }
-    for (i = 0; i < n && o < (int)sizeof buf - 1; i++) if (s[i] != '_') buf[o++] = (char)tolower((unsigned char)s[i]);
-    buf[o] = '\0';
-    for (i = 0; names[i].name; i++) if (!strcmp(names[i].name, buf)) { *out = names[i].c; return true; }
-    return false;
-}
-static void parse_lt(Elem *e, const char *s, int n)
-{
-    int i0 = -1, i1 = -1, i, cl = 0, cr = 0;
-    if (n > 0 && s[0] == '\'') { s++; n--; }
-    if (n > 0 && s[n - 1] == '\'') n--;
-    for (i = 0; i < n; i++) if (s[i] == '-' || s[i] == '.' || s[i] == '=') { if (i0 < 0) i0 = i; i1 = i; }
-    if (i0 < 0) return;
-    e->dashed = s[i0] != '.' ? 0 : (i0 + 1 < n && s[i0 + 1] == '.') ? 2 : 1;           /* -   .   .. */
-    for (i = 0; i < i0; i++) { if (s[i] == '<') cl++; else { cl = 0; break; } }
-    for (i = i1 + 1; i < n; i++) { if (s[i] == '>') cr++; else { cr = 0; break; } }
-    e->ltok = cl > 5 ? 5 : cl;
-    e->rtok = cr > 5 ? 5 : cr;
-}
-
-static void parse_style(Elem *e)
-{
-    const char *p = e->text;
-    int lines = 1, section = 0;
-    Color bg_c;                                                 /* background as UMLet builds it: colour + alpha */
-    int bg_alpha;
-    bool bg_default;                                            /* still the untouched default (transparent white)? */
-    (void)section;
-    for (const char *q = e->text; *q; q++) if (*q == '\n') lines++;
-    free(e->ln);
-    e->ln = xrealloc(NULL, lines*sizeof(Ln));
-    e->nln = 0;
-    e->fg = BLACK; e->bg = WHITE; e->hasbg = false; e->dashed = 0; e->lw = 1;
-    e->layer = (e->kind == K_REL) ? 1 : 0;                       /* arrows default to layer 1, everything else to 0 */
-    bg_c = WHITE; bg_alpha = 0; bg_default = true;
-    e->ltok = e->rtok = 0; e->stype = ST_NONE;
-    memset(e->etx_off, 0, sizeof e->etx_off); memset(e->etx_len, 0, sizeof e->etx_len); memset(e->epx, 0, sizeof e->epx); memset(e->epy, 0, sizeof e->epy); e->cbase = 0;
-    e->halign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
-    e->valign = (e->shape == SH_ELLIPSE || e->shape == SH_ROUND) ? 1 : 0;
-    e->halign_set = false;
-    e->wrap = false;
-
-    for (;;) {
-        const char *nl = strchr(p, '\n');
-        int len = nl ? (int)(nl - p) : (int)strlen(p), kl;
-        if (len > 0 && p[len - 1] == '\r') len--;
-        if (len >= 2 && p[0] == '/' && p[1] == '/') {
-            /* comment line: not shown */
-        } else if (is_prop(p, len, &kl)) {
-            const char *v = p + kl + 1; int vl = len - kl - 1;
-            if (!strncmp(p, "lt", kl) && kl == 2) { if (e->kind == K_REL) parse_lt(e, v, vl); else e->dashed = (vl > 0 && v[0] == '.') ? (vl > 1 && v[1] == '.' ? 2 : 1) : 0; }
-            else if (kl == 2 && !strncmp(p, "bg", 2)) {
-                /* UMLet: a background colour set on the default background gets alpha 125/255; if the background was already
-                 * changed (e.g. by transparency=) its alpha is kept, so the order of bg= and transparency= does not matter */
-                Color c;
-                if (color_lookup(v, vl, &c)) {
-                    int a = bg_default ? 125 : bg_alpha;
-                    if (c.a == 0) a = 0;                                       /* bg=transparent / none */
-                    bg_c = c; bg_alpha = a; bg_default = false;
-                } else { bg_c = WHITE; bg_alpha = 0; bg_default = true; }      /* unknown colour: back to the default */
-            }
-            else if (kl == 12 && !strncmp(p, "transparency", 12)) {
-                int t = atoi(v);                                               /* percent: 0 = opaque (even without bg= : opaque white) */
-                if (t >= 0 && t <= 100 && vl > 0) { bg_alpha = (int)(255.0 - t*2.55); bg_default = false; }
-            }
-            else if (kl == 5 && !strncmp(p, "layer", 5)) { if (vl > 0) e->layer = atoi(v); }
-            else if (kl == 5 && !strncmp(p, "style", 5)) { e->wrap = e->kind != K_REL && vl >= 8 && !strncmp(v, "wordwrap", 8); }      /* autoresize / noresize are not supported yet */
-            else if (e->kind == K_REL && kl == 2 && (p[0] == 'm' || p[0] == 'r') && (p[1] == '1' || p[1] == '2')) {          /* end texts */
-                int slot = (p[0] == 'r' ? 2 : 0) + (p[1] - '1');
-                e->etx_off[slot] = (int)(v - e->text); e->etx_len[slot] = vl;
-            }
-            else if (e->kind == K_REL && ((kl == 5 && p[2] == 'p') || (kl == 4 && p[0] == 'c')) && !strncmp(p + kl - 3, "pos", 3)) {   /* m1pos= ... cpos= : "dx,dy", at most 200 */
-                int slot = kl == 4 ? 4 : (p[0] == 'r' ? 2 : 0) + (p[1] - '1');
-                int dx = atoi(v); const char *cm = memchr(v, ',', (size_t)vl);
-                if (cm && abs(dx) <= 200 && abs(atoi(cm + 1)) <= 200) { e->epx[slot] = (short)dx; e->epy[slot] = (short)atoi(cm + 1); }
-            }
-            else if (e->kind == K_REL && kl == 5 && !strncmp(p, "cbase", 5)) {                                              /* u d r l, at most two, no opposite pairs */
-                int k2; unsigned char m = 0;
-                for (k2 = 0; k2 < vl; k2++) m |= v[k2] == 'u' ? 1 : v[k2] == 'd' ? 2 : v[k2] == 'r' ? 4 : v[k2] == 'l' ? 8 : 0;
-                if (!((m & 3) == 3) && !((m & 12) == 12)) e->cbase = m;
-            }
-            else if (kl == 2 && !strncmp(p, "fg", 2)) { Color c; e->fg = color_lookup(v, vl, &c) && c.a ? c : BLACK; }
-            else if (kl == 2 && !strncmp(p, "lw", 2)) { e->lw = (float)atof(v); if (e->lw < 1) e->lw = 1; }
-            else if (kl == 4 && !strncmp(p, "type", 4)) {
-                if (!strncmp(v, "initial", 7)) e->stype = ST_INITIAL;
-                else if (!strncmp(v, "final", 5)) e->stype = ST_FINAL;
-                else if (!strncmp(v, "decision", 8)) e->stype = ST_DECISION;
-                else if (!strncmp(v, "termination", 11)) e->stype = ST_TERMINATION;
-                else if (!strncmp(v, "flow_final", 10)) e->stype = ST_FLOWFINAL;
-                else if (!strncmp(v, "history_deep", 12)) e->stype = ST_HISTORY_DEEP;
-                else if (!strncmp(v, "history", 7)) e->stype = ST_HISTORY;
-            }
-            else if (kl == 6 && !strncmp(p, "halign", 6)) { e->halign = !strncmp(v, "center", 6) ? 1 : (!strncmp(v, "right", 5) ? 2 : 0); e->halign_set = true; }
-            else if (kl == 6 && !strncmp(p, "valign", 6)) { if (!strncmp(v, "top", 3)) e->valign = 0; else if (!strncmp(v, "center", 6)) e->valign = 1; else if (!strncmp(v, "bottom", 6)) e->valign = 2; }
-        } else {
-            Ln *l = &e->ln[e->nln++];
-            l->off = (int)(p - e->text); l->len = len; l->divider = 0; l->underline = l->bold = l->italic = 0;
-            if (len == 2 && p[0] == '-' && p[1] == '-') l->divider = 1;
-            else {
-                /* UMLet formats only WHOLE lines: a line that starts and ends with the same marker (_ underline, * bold,
-                 * / italic) and has something in between gets that format; repeated, so /text/ inside *...* gives both.
-                 * Markers in the middle of a line (a * b, char *p) are ordinary text. */
-                int match = 1;
-                while (match) {
-                    match = 0;
-                    if (l->len > 2 && e->text[l->off] == '_' && e->text[l->off + l->len - 1] == '_') { l->off++; l->len -= 2; l->underline = 1; match = 1; }
-                    if (l->len > 2 && e->text[l->off] == '*' && e->text[l->off + l->len - 1] == '*') { l->off++; l->len -= 2; l->bold = 1; match = 1; }
-                    if (l->len > 2 && e->text[l->off] == '/' && e->text[l->off + l->len - 1] == '/') { l->off++; l->len -= 2; l->italic = 1; match = 1; }
-                }
-            }
-        }
-        if (!nl) break;
-        p = nl + 1;
-    }
-    e->bg = (Color){ bg_c.r, bg_c.g, bg_c.b, (unsigned char)bg_alpha };
-    e->hasbg = bg_alpha > 0;
-    e->parsed = true;
-}
-static void ensure(Elem *e) { if (!e->parsed) parse_style(e); }
-
-static Rectangle elem_bounds(const Elem *e)
-{
-    if (e->kind == K_REL && e->npts > 0) {
-        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int i;
-        for (i = 0; i < e->npts; i++) {
-            float px = e->x + e->pts[i].x, py = e->y + e->pts[i].y;
-            if (px < x0) x0 = px;
-            if (px > x1) x1 = px;
-            if (py < y0) y0 = py;
-            if (py > y1) y1 = py;
-        }
-        return (Rectangle){ x0 - 8, y0 - 8, x1 - x0 + 16, y1 - y0 + 16 };
-    }
-    return (Rectangle){ e->x, e->y, e->w, e->h };
-}
-
-/* Recompute x,y,w,h and relative points of a relation from absolute points. */
-/* Box used to decide whether an element must be drawn: arrow labels may extend well beyond the arrow itself. */
-static Rectangle elem_cull_bounds(const Elem *e)
-{
-    Rectangle b = elem_bounds(e);
-    if (e->kind == K_REL && (e->nln > 0 || e->etx_len[0] || e->etx_len[1] || e->etx_len[2] || e->etx_len[3])) { b.x -= 300; b.y -= 150; b.width += 600; b.height += 300; }
-    return b;
-}
-
-static void rel_set_abs(Elem *e, const Pt *a, int n)
-{
-    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f; int i;
-    for (i = 0; i < n; i++) {
-        if (a[i].x < x0) x0 = a[i].x;
-        if (a[i].x > x1) x1 = a[i].x;
-        if (a[i].y < y0) y0 = a[i].y;
-        if (a[i].y > y1) y1 = a[i].y;
-    }
-    e->x = floorf(x0) - 10; e->y = floorf(y0) - 10;      /* integer origin: save rounds x,y,w,h */
-    e->w = ceilf(x1) - floorf(x0) + 20; e->h = ceilf(y1) - floorf(y0) + 20;
-    for (i = 0; i < n; i++) { e->pts[i].x = a[i].x - e->x; e->pts[i].y = a[i].y - e->y; }
-}
-
-
-/* ---- relation editing: points are stored relative to (e->x, e->y); these work on absolute world positions ---- */
-#define REL_MAX_PTS 128
-static Pt rel_abs_pt(const Elem *e, int i) { Pt p = { e->x + e->pts[i].x, e->y + e->pts[i].y }; return p; }
-
-/* The spot of the square handle that moves the whole arrow: the middle of its longest segment. */
-static Pt rel_mid(const Elem *e)
-{
-    int i, best = 0;
-    float bl = -1;
-    Pt a, b, m;
-    for (i = 0; i + 1 < e->npts; i++) {
-        float dx = e->pts[i + 1].x - e->pts[i].x, dy = e->pts[i + 1].y - e->pts[i].y, l = dx*dx + dy*dy;
-        if (l > bl) { bl = l; best = i; }
-    }
-    a = rel_abs_pt(e, best); b = rel_abs_pt(e, best + 1);
-    m.x = (a.x + b.x)/2; m.y = (a.y + b.y)/2;
-    return m;
-}
-
-/* Insert a joint p between point k and point k+1. */
-static bool rel_insert_point(Elem *e, int k, Pt p)
-{
-    Pt tmp[REL_MAX_PTS + 1];
-    int i, n = e->npts;
-    if (n < 2 || n >= REL_MAX_PTS || k < 0 || k > n - 2) return false;
-    for (i = 0; i <= k; i++) tmp[i] = rel_abs_pt(e, i);
-    tmp[k + 1] = p;
-    for (i = k + 1; i < n; i++) tmp[i + 1] = rel_abs_pt(e, i);
-    e->pts = xrealloc(e->pts, (size_t)(n + 1)*sizeof(Pt));
-    e->npts = n + 1;
-    rel_set_abs(e, tmp, n + 1);
-    return true;
-}
-
-/* Remove a joint (never an end point; an arrow keeps at least two points). */
-static bool rel_remove_point(Elem *e, int k)
-{
-    Pt tmp[REL_MAX_PTS + 1];
-    int i, o = 0, n = e->npts;
-    if (n <= 2 || k <= 0 || k >= n - 1 || n > REL_MAX_PTS + 1) return false;
-    for (i = 0; i < n; i++) if (i != k) tmp[o++] = rel_abs_pt(e, i);
-    e->npts = n - 1;
-    rel_set_abs(e, tmp, n - 1);
-    return true;
 }
 
 /* ------------------------------------------------------------ view helpers */
@@ -535,221 +98,6 @@ static void fit_all(int W, int H)
     cam.x = x0 - (20 + (aw - (x1 - x0)*cam.zoom)/2)/cam.zoom;
     cam.y = y0 - ((float)TB_H + 20 + (ah - (y1 - y0)*cam.zoom)/2)/cam.zoom;
     dirty = true;
-}
-
-/* -------------------------------------------------------------- UXF I/O */
-
-static const char *find_tag(const char *s, const char *end, const char *name, int *len)
-{
-    char open[48], selfc[48], close[48];
-    const char *a, *b;
-    snprintf(open, sizeof open, "<%s>", name);
-    snprintf(selfc, sizeof selfc, "<%s/>", name);
-    snprintf(close, sizeof close, "</%s>", name);
-    a = strstr(s, open);
-    if (a && a < end) {
-        const char *sc = strstr(s, selfc);
-        (void)sc;
-        a += strlen(open);
-        b = strstr(a, close);
-        if (b && b <= end) { *len = (int)(b - a); return a; }
-    }
-    *len = 0;
-    return NULL;
-}
-
-static char *xml_unescape(const char *s, int n)
-{
-    char *r = xrealloc(NULL, n + 1); int i = 0, o = 0;
-    while (i < n) {
-        if (s[i] == '&') {
-            if (!strncmp(s + i, "&lt;", 4)) { r[o++] = '<'; i += 4; continue; }
-            if (!strncmp(s + i, "&gt;", 4)) { r[o++] = '>'; i += 4; continue; }
-            if (!strncmp(s + i, "&amp;", 5)) { r[o++] = '&'; i += 5; continue; }
-            if (!strncmp(s + i, "&quot;", 6)) { r[o++] = '"'; i += 6; continue; }
-            if (!strncmp(s + i, "&apos;", 6)) { r[o++] = '\''; i += 6; continue; }
-            if (s[i + 1] == '#') {
-                char *end; long cp = (s[i + 2] == 'x') ? strtol(s + i + 3, &end, 16) : strtol(s + i + 2, &end, 10);
-                if (*end == ';' && cp > 0 && cp < 128) { r[o++] = (char)cp; i = (int)(end - s) + 1; continue; }
-            }
-        }
-        r[o++] = s[i++];
-    }
-    r[o] = 0;
-    return r;
-}
-
-static float tag_num(const char *s, const char *end, const char *name, float def)
-{
-    int n; const char *v = find_tag(s, end, name, &n);
-    return v ? (float)atof(v) : def;
-}
-
-/* Parse .uxf text and APPEND its elements to the document, shifted by (dx,dy) world units.
- * Returns the number of elements added.  `select_new` marks the added elements as selected. */
-static int uxf_parse(const char *buf, float dx, float dy, bool select_new)
-{
-    const char *p, *e_end;
-    float scale = 1.0f;
-    int n, added = 0, first = nE, j;
-    {   /* UMLet stores coordinates at the file's zoom level (10 = 100%) */
-        const char *z = strstr(buf, "<zoom_level>");
-        if (z) { float zl = (float)atof(z + 12); if (zl >= 1) scale = 10.0f/zl; }
-    }
-    p = buf;
-    while ((p = strstr(p, "<element>")) != NULL) {
-        const char *idp, *tp, *ap, *cp;
-        char id[40]; char *txt; int idl, tl, al;
-        e_end = strstr(p, "</element>");
-        if (!e_end) break;
-        idp = find_tag(p, e_end, "id", &idl);
-        cp = find_tag(p, e_end, "coordinates", &n);
-        if (idp && cp) {
-            float x = tag_num(cp, cp + n, "x", 0)*scale + dx, y = tag_num(cp, cp + n, "y", 0)*scale + dy;
-            float w = tag_num(cp, cp + n, "w", 100)*scale, h = tag_num(cp, cp + n, "h", 50)*scale;
-            int i;
-            if (idl >= (int)sizeof id) idl = (int)sizeof id - 1;
-            memcpy(id, idp, idl); id[idl] = 0;
-            tp = find_tag(p, e_end, "panel_attributes", &tl);
-            txt = tp ? xml_unescape(tp, tl) : xstrndup("", 0);
-            i = elem_add(id, x, y, w, h, txt, (int)strlen(txt));
-            free(txt);
-            ap = find_tag(p, e_end, "additional_attributes", &al);
-            if (E[i].kind == K_REL) {
-                char *a = ap ? xstrndup(ap, al) : xstrndup("", 0);
-                parse_pts(&E[i], a);              /* relation points are always stored at 100 % (UMLet: toDefaultZoom), whatever zoom_level says */
-                free(a);
-            } else if (ap && al > 0) {
-                E[i].extra = xstrndup(ap, al);   /* keep raw (still escaped) */
-            }
-            E[i].sel = select_new;
-            added++;
-        }
-        p = e_end + 10;
-    }
-    /* UMLet lists elements top-first (the first one of a layer is drawn on top): give the batch z values that keep
-     * that order, all above everything that is already there */
-    for (j = 0; j < added; j++) E[first + j].z = z_counter + (unsigned)(added - j);
-    z_counter += (unsigned)added;
-    return added;
-}
-
-static bool load_uxf(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    long sz; char *buf;
-    if (!f) return false;
-    fseek(f, 0, SEEK_END); sz = ftell(f); fseek(f, 0, SEEK_SET);
-    buf = xrealloc(NULL, (size_t)sz + 1);
-    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(buf); return false; }
-    buf[sz] = 0; fclose(f);
-    if (!strstr(buf, "<diagram")) { free(buf); return false; }
-    clear_all();
-    uxf_parse(buf, 0, 0, false);
-    {   /* the file settings (pasting elements never touches them, so this is not part of uxf_parse) */
-        int n, i, o = 0;
-        const char *v = find_tag(buf, buf + strlen(buf), "help_text", &n);
-        if (v) {
-            char *t = xml_unescape(v, n);
-            for (i = 0; t[i]; i++) if (t[i] != '\r') t[o++] = t[i];
-            text_set(help_doc(), t, o);
-            free(t);
-        } else if (strstr(buf, "<help_text/>")) text_set(help_doc(), "", 0);
-    }
-    free(buf);
-    snprintf(cur_path, sizeof cur_path, "%s", path);
-    modified = false;
-    return true;
-}
-
-typedef struct { char *s; size_t n, cap; } Str;
-static void str_put(Str *b, const char *p, size_t len)
-{
-    if (b->n + len + 1 > b->cap) { b->cap = (b->n + len + 1)*2; b->s = xrealloc(b->s, b->cap); }
-    memcpy(b->s + b->n, p, len);
-    b->n += len; b->s[b->n] = 0;
-}
-static void str_printf(Str *b, const char *fmt, ...)
-{
-    va_list ap; char tmp[512]; int n;
-    va_start(ap, fmt); n = vsnprintf(tmp, sizeof tmp, fmt, ap); va_end(ap);
-    if (n < 0) return;
-    if ((size_t)n < sizeof tmp) { str_put(b, tmp, (size_t)n); return; }
-    {
-        char *big = xrealloc(NULL, (size_t)n + 1);
-        va_start(ap, fmt); vsnprintf(big, (size_t)n + 1, fmt, ap); va_end(ap);
-        str_put(b, big, (size_t)n); free(big);
-    }
-}
-static void str_escaped(Str *b, const char *s)
-{
-    for (; *s; s++) {
-        if (*s == '<') str_put(b, "&lt;", 4);
-        else if (*s == '>') str_put(b, "&gt;", 4);
-        else if (*s == '&') str_put(b, "&amp;", 5);
-        else str_put(b, s, 1);
-    }
-}
-
-/* The whole document (or only the selected elements) as .uxf text; caller frees .s */
-typedef struct { unsigned z; int idx; } ZKey;
-static int cmp_z_desc(const void *a, const void *b)
-{
-    const ZKey *x = (const ZKey *)a, *y = (const ZKey *)b;
-    if (x->z != y->z) return x->z > y->z ? -1 : 1;
-    return x->idx - y->idx;
-}
-
-static Str uxf_to_string(bool only_selected)
-{
-    Str b = { NULL, 0, 0 };
-    ZKey *zi;
-    int i, k, zk;
-    str_put(&b, "", 0);
-    str_printf(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
-    str_printf(&b, "<diagram program=\"umlet\" version=\"15.1\">\n");
-    if (!only_selected && strcmp(help_doc()->text, SETTINGS_DEFAULT)) {    /* file settings, where UMLet puts them */
-        str_printf(&b, "  <help_text>");
-        str_escaped(&b, help.text);
-        str_printf(&b, "</help_text>\n");
-    }
-    str_printf(&b, "  <zoom_level>10</zoom_level>\n");
-    zi = xrealloc(NULL, ((size_t)nE + 1)*sizeof(ZKey));
-    for (i = 0; i < nE; i++) { zi[i].z = E[i].z; zi[i].idx = i; }
-    qsort(zi, (size_t)nE, sizeof(ZKey), cmp_z_desc);                 /* top-most first, like UMLet */
-    for (zk = 0; zk < nE; zk++) {
-        Elem *e = &E[zi[zk].idx];
-        if (only_selected && !e->sel) continue;
-        str_printf(&b, "  <element>\n    <id>%s</id>\n    <coordinates>\n      <x>%d</x>\n      <y>%d</y>\n"
-                       "      <w>%d</w>\n      <h>%d</h>\n    </coordinates>\n    <panel_attributes>",
-                   e->id, (int)lroundf(e->x), (int)lroundf(e->y), (int)lroundf(e->w), (int)lroundf(e->h));
-        str_escaped(&b, e->text);
-        str_printf(&b, "</panel_attributes>\n");
-        if (e->kind == K_REL) {
-            str_printf(&b, "    <additional_attributes>");
-            for (k = 0; k < e->npts; k++) str_printf(&b, "%s%.1f;%.1f", k ? ";" : "", e->pts[k].x, e->pts[k].y);
-            str_printf(&b, "</additional_attributes>\n");
-        } else if (e->extra) {
-            str_printf(&b, "    <additional_attributes>%s</additional_attributes>\n", e->extra);
-        } else {
-            str_printf(&b, "    <additional_attributes/>\n");
-        }
-        str_printf(&b, "  </element>\n");
-    }
-    str_printf(&b, "</diagram>\n");
-    free(zi);
-    return b;
-}
-
-static bool save_uxf(const char *path)
-{
-    Str b = uxf_to_string(false);
-    FILE *f = fopen(path, "wb");
-    bool ok;
-    if (!f) { free(b.s); return false; }
-    ok = fwrite(b.s, 1, b.n, f) == b.n;
-    free(b.s);
-    return fclose(f) == 0 && ok;
 }
 
 /* ------------------------------------------------------------- rendering */
@@ -1517,7 +865,7 @@ static Rectangle elem_extent(Elem *e)
 {
     Rectangle b = elem_bounds(e);
     if (e->kind == K_REL) {
-        ensure(e);
+        style_ensure(e);
         if (e->etx_len[0] || e->etx_len[1] || e->etx_len[2] || e->etx_len[3]) end_texts_run(e, false, &b);
     }
     return b;
@@ -1716,7 +1064,7 @@ static void ensure_order(void)
     int i;
     if (!order_dirty && nord == nE) return;
     k = xrealloc(NULL, ((size_t)nE + 1)*sizeof(OrdKey));
-    for (i = 0; i < nE; i++) { ensure(&E[i]); k[i].layer = E[i].layer; k[i].z = E[i].z; k[i].idx = i; }
+    for (i = 0; i < nE; i++) { style_ensure(&E[i]); k[i].layer = E[i].layer; k[i].z = E[i].z; k[i].idx = i; }
     qsort(k, (size_t)nE, sizeof(OrdKey), cmp_ord);
     if (nE > capord) { capord = nE + 64; ord = xrealloc(ord, (size_t)capord*sizeof(int)); }
     for (i = 0; i < nE; i++) ord[i] = k[i].idx;
@@ -1739,7 +1087,7 @@ static void render_scene(RenderTexture2D rt, int W, int H)
         Elem *e = &E[ord[i]];
         Rectangle b = elem_cull_bounds(e);
         if (b.x > vx1 || b.y > vy1 || b.x + b.width < vx0 || b.y + b.height < vy0) continue;
-        ensure(e);
+        style_ensure(e);
         vis_count++;
         draw_elem(e);
     }
@@ -1815,7 +1163,7 @@ static bool render_png(Image *out, bool only_sel, float scale, int *out_w, int *
     BeginTextureMode(t);
     ClearBackground(WHITE);
     ensure_order();
-    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; if (only_sel && !sv[ord[i]]) continue; ensure(e); draw_elem(e); }   /* same stacking as on screen */
+    for (i = 0; i < nord; i++) { Elem *e = &E[ord[i]]; if (only_sel && !sv[ord[i]]) continue; style_ensure(e); draw_elem(e); }   /* same stacking as on screen */
     EndTextureMode();
     use_screen_lines();
     for (i = 0; i < nE; i++) E[i].sel = sv[i] != 0;
@@ -2654,7 +2002,7 @@ static void pal_add(Palette *p, const char *label, const char *id, float w, floa
     snprintf(pi->name, sizeof pi->name, "%s", label);
     snprintf(pi->e.id, sizeof pi->e.id, "%s", id);
     pi->e.w = w; pi->e.h = h;
-    classify(&pi->e);
+    elem_classify(&pi->e);
     text_set(&pi->e, text, (int)strlen(text));
     if (pts) parse_pts(&pi->e, pts);
     parse_style(&pi->e);

@@ -40,15 +40,35 @@ def main():
     gui = rd("amalgam", "raygui.h")
     font = rd("src", "font_data.h")
     app = rd("src", "main_umlec.c")
+    mods = open(os.path.join(ROOT, "src", "MODULES")).read().split()
 
     # the implementation includes the public header at the top: it is already above
     impl = must_replace(impl, '#include "raylib_amalgam.h"\n', "/* (raylib public header: see above) */\n", "raylib_amalgam.h include in the implementation")
     # raygui includes raylib's header: same
     gui = must_replace(gui, '#include "raylib_amalgam.h"', "/* (raylib public header: see above) */", "raylib include in raygui")
+    # the parts of the program: every local header once (where it is first included), then the .c files in the order of src/MODULES
+    seen = set()
+
+    def inline_headers(text):
+        def one(m):
+            name = m.group(1)
+            if name in seen:
+                return ""
+            seen.add(name)
+            return inline_headers(strip_raylib(rd("src", name)))
+        return re.sub(r'^#include "([a-z_]+\.h)"[^\n]*\n', one, text, flags=re.M)
+
+    def strip_raylib(text):
+        return re.sub(r'^#include "\.\./amalgam/raylib_amalgam\.h"[^\n]*\n', "/* (raylib public header: see above) */\n", text, flags=re.M)
+
+    parts = ""
+    for m in mods:
+        parts += "\n/* ---------------- src/%s.c ---------------- */\n" % m + inline_headers(strip_raylib(rd("src", m + ".c")))
     # the application
     app = must_replace(app, '#include "../amalgam/raylib_amalgam.h"\n', "/* (raylib public header: see above) */\n", "raylib include in main_umlec.c")
     app = must_replace(app, '#include "../amalgam/raygui.h"\n', gui + "\n", "raygui include in main_umlec.c")
     app = must_replace(app, '#include "font_data.h"', font, "font include in main_umlec.c")
+    app = inline_headers(app)                       # util.h, model.h ... (the first inclusion is the one that counts: the modules come first)
 
     notices = []
     for title, path in (("raylib", ("third_party", "raylib-src", "LICENSE")),
@@ -94,7 +114,7 @@ def main():
 
 '''
     text = head + feature + "/* ======================= raylib public header ======================= */\n" + hdr \
-        + "\n\n/* ======================= umlec application (with raygui and the embedded font) ======================= */\n" + app \
+        + "\n\n/* ======================= umlec application (with raygui and the embedded font) ======================= */\n" + parts + "\n/* ---------------- src/main_umlec.c ---------------- */\n" + app \
         + "\n\n/* ======================= raylib implementation ======================= */\n" + impl + "\n"
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

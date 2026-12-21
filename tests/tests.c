@@ -1,7 +1,7 @@
 /* tests.c -- the unit tests of umlec, run with utest.h.   Build and run:  ./build.sh test      (see tests/README.md)
  *
- * The application keeps its functions `static`, so the tests are ONE translation unit with it: src/main_umlec.c is included here (its main() renamed
- * out of the way) and the topic files test_*.inc follow.  No window is opened; everything tested is plain logic.
+ * The part of the application that is not a module yet keeps its functions `static`, so the tests are ONE translation unit with it: src/main_umlec.c is
+ * included here (its main() renamed out of the way) and the topic files test_*.inc follow. The modules of src/MODULES are linked in (see build.sh).  No window is opened; everything tested is plain logic.
  *
  * Define UMLEC_SINGLE to run the same tests against the amalgamated single file dist/umlec.c (which contains raylib itself). */
 #include "utest.h"                 /* FIRST: it uses names such as GREEN and RESET that raylib defines as macros */

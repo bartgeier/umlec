@@ -16,6 +16,7 @@ import virtual_display
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "release")
+MODS = ["src/" + m + ".c" for m in open(os.path.join(ROOT, "src", "MODULES")).read().split()]     # the parts of the program
 LIBS = "-lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt".split()
 PICTURES = {"features": "1", "diagrams": "0.5",                 # reference diagram -> export scale
             "diagrams_zoom2": "0.5",                            # saved by UMLet at 20 % zoom (arrow points are not zoomed)
@@ -87,8 +88,8 @@ def build_with(cc):
         o = os.path.join(OUT, cc)
         os.makedirs(o, exist_ok=True)
         must([cc, "-std=gnu99", "-O2", "-w", "-c", "amalgam/raylib_amalgam.c", "-o", o + "/raylib.o"], log)
-        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "src/main_umlec.c", o + "/raylib.o", "-o", o + "/umlec"] + LIBS, log, no_warnings=True)
-        must([cc, "-std=gnu99", "-O1", "-g", "-Wall", "-Wextra", "tests/tests.c", o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log, no_warnings=True)
+        must([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-pedantic", "src/main_umlec.c"] + MODS + [o + "/raylib.o", "-o", o + "/umlec"] + LIBS, log, no_warnings=True)
+        must([cc, "-std=gnu99", "-O1", "-g", "-Wall", "-Wextra", "tests/tests.c"] + MODS + [o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log, no_warnings=True)
     return fn
 
 
@@ -120,7 +121,7 @@ def sanitizers(log):
     o = os.path.join(OUT, "san")
     os.makedirs(o, exist_ok=True)
     must(["gcc", "-std=gnu99", "-O1", "-g", "-w"] + san + ["-c", "amalgam/raylib_amalgam.c", "-o", o + "/raylib.o"], log)
-    must(["gcc", "-std=gnu99", "-O1", "-g", "-w"] + san + ["tests/tests.c", o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log)
+    must(["gcc", "-std=gnu99", "-O1", "-g", "-w"] + san + ["tests/tests.c"] + MODS + [o + "/raylib.o", "-o", o + "/run_tests"] + LIBS, log)
     must([o + "/run_tests"], log, cwd=OUT, env={"ASAN_OPTIONS": "detect_leaks=0"})
     return "(memory leaks are not checked)"
 

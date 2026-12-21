@@ -53,6 +53,7 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) LIBS="-lgdi32 -lwinmm -lopengl32" ;;
 esac
 CC=${CC:-cc}
+MODS=$(sed 's|^|src/|;s|$|.c|' src/MODULES | tr '\n' ' ')     # the parts of the program (header + .c each), see src/MODULES
 
 if [ "$1" = "release" ]; then
   shift
@@ -74,11 +75,11 @@ if [ "$1" = "test" ]; then
     ${CC} -std=gnu99 -O1 -w -D_GNU_SOURCE -DUMLEC_SINGLE tests/tests.c -o tests/run_tests $LIBS
   else
     [ build_raylib.o -nt amalgam/raylib_amalgam.c ] || $CC -std=gnu99 -O2 -w -c amalgam/raylib_amalgam.c -o build_raylib.o
-    $CC -std=gnu99 -O1 -g -Wall -Wextra tests/tests.c build_raylib.o -o tests/run_tests $LIBS
+    $CC -std=gnu99 -O1 -g -Wall -Wextra tests/tests.c $MODS build_raylib.o -o tests/run_tests $LIBS
   fi
   exec ./tests/run_tests "$@"
 fi
 $CC -std=gnu99 -O2 -w -c amalgam/raylib_amalgam.c -o build_raylib.o
-$CC -std=c99 -O2 -Wall -Wextra -pedantic src/main_umlec.c build_raylib.o -o umlec $LIBS
+$CC -std=c99 -O2 -Wall -Wextra -pedantic src/main_umlec.c $MODS build_raylib.o -o umlec $LIBS
 $CC -std=c99 -O2 -w demo/hello.c build_raylib.o -o hello $LIBS
 echo "built ./umlec and ./hello"
