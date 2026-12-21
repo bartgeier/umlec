@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 #ifndef UMLEC_VERSION
-#define UMLEC_VERSION "0.1.11"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
+#define UMLEC_VERSION "0.1.12"   /* a release build sets it to its git tag without the "v" (-DUMLEC_VERSION=\"0.2.0\") */
 #endif
 #define GRID      10.0f         /* the grid of the sheet (world units): UMLet snaps positions and sizes to it */
 
