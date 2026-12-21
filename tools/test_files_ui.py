@@ -178,7 +178,7 @@ def fake_github(code, body, later=None):
     srv.seen = seen                                          # the addresses that were asked for
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
-CUR = "v" + re.search(r'#define UMLEC_VERSION "([^"]+)"', open(os.path.join(ROOT, "src", "main_umlec.c")).read()).group(1)      # the version this program has
+CUR = "v" + re.search(r'#define UMLEC_VERSION "([^"]+)"', open(os.path.join(ROOT, "src", "util.h")).read()).group(1)      # the version this program has
 def update_scenario(name, state, code=200, tag=CUR, online=True, click=False, opens=False, auto=False, later_tag=None, page=None):
     """The update button: the check ends in `state`; `click`: no --check-updates, the check starts with a click on the button;
     `auto`: neither the flag nor a click, the program looks by itself at its start;

@@ -437,9 +437,11 @@ The single file `dist/umlec.c` has every header once (where it is first included
 | `edit` | move, delete, duplicate the selected elements | model, view |
 | `undo` | the history of states, undo/redo, the saved baseline (`save_doc`) | model, uxf |
 | `textedit` | the text cursor and selection of the Properties box (`ed_pos`, `ed_move`, word and character steps, `ed_target`) | model |
+| `palette` | the element templates of the palettes (`PAL[]`, `palettes_init`) and `place_template` | pick, style, textedit, view |
+| `update` | the check against GitHub, download, SHA-256, install, restart; curl as a child process (Linux and Windows) | util, view |
 | `clipboard` | `clip_store` / `clip_insert`: elements as `.uxf` text and back | model, uxf, view, textedit |
 
-The keyboard and mouse side of the editor (`editor_input`, `key_for`) and the calls of the operating system clipboard (`clip_copy_ui`, `clip_paste_ui`) stay in `main_umlec.c` until the input and rendering parts become modules.
+The update wizard and the toolbar button (raygui) stay in `main_umlec.c`; so do the palette drawing and the keyboard and mouse side of the editor (`editor_input`, `key_for`) and the calls of the operating system clipboard (`clip_copy_ui`, `clip_paste_ui`) stay in `main_umlec.c` until the input and rendering parts become modules.
 What the window does after an undo (leave the editor, end a drag) is `do_undo`/`do_redo` in `main_umlec.c`; the module only moves the document (`undo_back`/`undo_forward`).
 None of them opens a window, so a command line tool (`--check`, `--fix`) can use them. The rest of `main_umlec.c` is cut out of it module by module, bottom-up.
 Exported names that are not obviously a module's own carry its prefix (`style_ensure`, `elem_classify`); the others keep their old names for now.
@@ -1008,7 +1010,7 @@ result in the status line; red -> open the release page in the browser; green ->
   IP). The answer is read with `json_tag()` (no JSON library), `upd_classify()` maps (body, HTTP code) to a state: 200 + tag newer
   than `UMLEC_VERSION` = red, 200 + same or older = green, 404 = no release yet, 403/429 or a curl failure = not connected (curl's
   own first line, or "curl: not found", is shown as the reason).
-- The version is `UMLEC_VERSION` (default "0.1.11", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
+- The version is `UMLEC_VERSION` (in `src/util.h`; default "0.1.11", bumped in the commit before a release is tagged, so a local build is green when it is the newest release; a release build passes `-DUMLEC_VERSION=\"x.y.z\"`); `umlec --version` prints it.
   `version_cmp()` compares up to four numbers, ignores a leading v and a suffix such as -rc1.
 - Windows: the check is not available yet (a GUI exe has no usable `popen`); the button stays gray and says so. WinHTTP would be the way.
 - Test hooks: `UMLEC_UPDATE_URL` replaces the API address, `UMLEC_OPEN_CMD` the browser command (`xdg-open` / `open`). Both only
