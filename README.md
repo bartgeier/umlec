@@ -18,7 +18,7 @@ A downloaded Linux file is not executable yet: run `chmod +x umlec-linux-x86_64`
 
 **Install on Linux** (for your user, no `sudo`): `./umlec-linux-x86_64 --install` copies the program to `~/.local/bin/umlec` and adds an entry
 to the launcher menu (a standard `.desktop` file in `~/.local/share/applications`, found by GNOME, KDE, Xfce and Hyprland launchers alike).
-`umlec --uninstall` removes both. The folder is yours, so the **Check for update** button can replace the program there by itself.
+`umlec --uninstall` removes both (and the icon). The folder is yours, so the **Check for update** button can replace the program there by itself.
 
 ## Build and run
 
@@ -55,6 +55,8 @@ Cross-compile on Linux with `mingw-w64`:
 
 ```
 x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static dist/umlec.c -o umlec.exe -lgdi32 -lwinmm -lopengl32
+# with the icon of the .exe (optional):
+x86_64-w64-mingw32-windres assets/umlec.rc -O coff -o icon-res.o && x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static dist/umlec.c icon-res.o -o umlec.exe -lgdi32 -lwinmm -lopengl32
 ```
 
 Add `-mwindows` for a program without a console window.

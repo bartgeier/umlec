@@ -27,7 +27,8 @@ jobs:
           mkdir out
           gcc -std=gnu99 -O2 -w -DUMLEC_VERSION="\"$V\"" dist/umlec.c -o out/umlec-linux-x86_64 \
               -lGL -lX11 -lXrandr -lXinerama -lXi -lXcursor -lm -lpthread -ldl -lrt
-          x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static -mwindows -DUMLEC_VERSION="\"$V\"" dist/umlec.c -o out/umlec-windows-x86_64.exe \
+          x86_64-w64-mingw32-windres assets/umlec.rc -O coff -o icon-res.o      # the icon of umlec.exe (not in out/: that folder is what gets published)
+          x86_64-w64-mingw32-gcc -std=gnu99 -O2 -w -static -mwindows -DUMLEC_VERSION="\"$V\"" dist/umlec.c icon-res.o -o out/umlec-windows-x86_64.exe \
               -lgdi32 -lwinmm -lopengl32
           cp dist/umlec.c out/umlec.c
           (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)

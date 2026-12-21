@@ -2,6 +2,7 @@
  * on every Linux desktop that follows the standard: GNOME, KDE, Xfce, Hyprland launchers). The folders are the standard ones: ~/.local/bin for the
  * program, $XDG_DATA_HOME (default ~/.local/share) for the entry. The self-update of the program works there because the folder is the user's own. */
 #include "install.h"
+#include "icon.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,7 +66,7 @@ static bool inst_on_path(const char *dir)
 
 int install_run(const char *exe, const char *home, const char *data_home, bool remove_it, FILE *out)
 {
-    char bin_dir[900], target[950], data[900], app_dir[950], desktop[1000];
+    char bin_dir[900], target[950], data[900], app_dir[950], desktop[1000], icon_dir[1000], icon[1100];
     if (!home || !home[0]) { fprintf(out, "umlec: no home folder ($HOME is not set)\n"); return 2; }
     snprintf(bin_dir, sizeof bin_dir, "%s/.local/bin", home);
     snprintf(target, sizeof target, "%s/umlec", bin_dir);
@@ -73,11 +74,14 @@ int install_run(const char *exe, const char *home, const char *data_home, bool r
     if (!data[0]) snprintf(data, sizeof data, "%s/.local/share", home);
     snprintf(app_dir, sizeof app_dir, "%s/applications", data);
     snprintf(desktop, sizeof desktop, "%s/umlec.desktop", app_dir);
+    snprintf(icon_dir, sizeof icon_dir, "%s/icons/hicolor/256x256/apps", data);              /* where a launcher looks for Icon=umlec */
+    snprintf(icon, sizeof icon, "%s/umlec.png", icon_dir);
 
     if (remove_it) {
         int removed = 0;
         if (inst_exists(target)) { if (remove(target) == 0) { fprintf(out, "removed %s\n", target); removed++; } else { fprintf(out, "umlec: cannot remove %s\n", target); return 2; } }
         if (inst_exists(desktop)) { if (remove(desktop) == 0) { fprintf(out, "removed %s\n", desktop); removed++; } else { fprintf(out, "umlec: cannot remove %s\n", desktop); return 2; } }
+        if (inst_exists(icon)) { if (remove(icon) == 0) { fprintf(out, "removed %s\n", icon); removed++; } else { fprintf(out, "umlec: cannot remove %s\n", icon); return 2; } }
         if (!removed) fprintf(out, "nothing to remove: umlec is not installed in %s\n", home);
         return 0;
     }
@@ -89,11 +93,18 @@ int install_run(const char *exe, const char *home, const char *data_home, bool r
     else if (inst_copy(exe, target)) fprintf(out, "copied the program to %s\n", target);
     else { fprintf(out, "umlec: cannot write %s\n", target); return 2; }
 
+    if (!inst_mkdir_p(icon_dir)) { fprintf(out, "umlec: cannot create %s\n", icon_dir); return 2; }
+    {
+        FILE *f = fopen(icon, "wb");
+        if (!f || fwrite(ICON_PNG, 1, ICON_PNG_LEN, f) != ICON_PNG_LEN) { if (f) fclose(f); fprintf(out, "umlec: cannot write %s\n", icon); return 2; }
+        if (fclose(f) != 0) { fprintf(out, "umlec: cannot write %s\n", icon); return 2; }
+    }
+    fprintf(out, "wrote the icon %s\n", icon);
     if (!inst_mkdir_p(app_dir)) { fprintf(out, "umlec: cannot create %s\n", app_dir); return 2; }
     {
         FILE *f = fopen(desktop, "wb");
         if (!f) { fprintf(out, "umlec: cannot write %s\n", desktop); return 2; }
-        fprintf(f, "[Desktop Entry]\nType=Application\nName=umlec\nGenericName=UML editor\nComment=Editor for UMLet diagrams (.uxf)\n");
+        fprintf(f, "[Desktop Entry]\nType=Application\nName=umlec\nGenericName=UML editor\nComment=Editor for UMLet diagrams (.uxf)\nIcon=umlec\n");
         if (strchr(target, ' ')) fprintf(f, "Exec=\"%s\" %%f\n", target); else fprintf(f, "Exec=%s %%f\n", target);
         fprintf(f, "Terminal=false\nCategories=Development;\nStartupWMClass=umlec\n");
         if (fclose(f) != 0) { fprintf(out, "umlec: cannot write %s\n", desktop); return 2; }

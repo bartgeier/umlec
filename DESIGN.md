@@ -1242,3 +1242,16 @@ user owns. A path with `" \ $ `` ` `` or a line break is refused (the `Exec=` li
 when there is nothing. The functions take the home folder and the data folder as parameters, so the tests (`tests/test_install.inc`, 6) never touch the real
 home: **a manual test must set BOTH `HOME` and `XDG_DATA_HOME`** (a fake HOME alone overwrote and then deleted the real launcher entry once, because the
 desktop session sets `XDG_DATA_HOME`; it was restored). Not done: an icon (idea: embedded for the window, `Icon=` needs a file under `~/.local/share/icons`).
+
+## 66. The icon (2026-12-21)
+
+Two white UML class boxes joined by an inheritance arrow on a rounded blue square: `assets/umlec.svg` is the source. `python3 tools/make_icon.py` (needs
+`rsvg-convert`; the results are committed, a normal build needs nothing) makes `assets/umlec-256.png`, `assets/umlec.ico` (16-256 px as PNG pictures, 10 KB;
+ImageMagick's own .ico was 300 KB) and `src/icon.c`, the 256 px PNG as a C array (`ICON_PNG`, module `icon`, before `install` in `src/MODULES`). So the
+single file carries its icon, in three places:
+- **the window**: `SetWindowIcon` from the embedded PNG right after the window opens (RGFW sets `_NET_WM_ICON` on X11 and the icon of the window class on
+  Windows; a Wayland desktop takes the icon from the launcher entry instead). Not verified by eye: a virtual display has no window manager to show it;
+- **`--install`** writes `$XDG_DATA_HOME/icons/hicolor/256x256/apps/umlec.png` and `Icon=umlec` into the entry; `--uninstall` removes it. A program that was
+  installed before has no icon: run `umlec --install` once more (it rewrites the entry, and does not copy the program onto itself);
+- **`umlec.exe`**: `assets/umlec.rc` is compiled with `x86_64-w64-mingw32-windres` and linked in (release workflow; the object file is written outside `out/`,
+  that folder is what gets published). Checked locally: the .exe has a `.rsrc` section.

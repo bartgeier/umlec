@@ -35,6 +35,15 @@ APP_TEST(install, copies_the_program_and_writes_the_launcher_entry)
     EXPECT_TRUE(strstr(in_read(".local/share/applications/umlec.desktop"), "Name=umlec") != NULL);
     { char want[700]; snprintf(want, sizeof want, "Exec=%s/.local/bin/umlec %%f", in_root); EXPECT_TRUE(strstr(in_read(".local/share/applications/umlec.desktop"), want) != NULL); }
     EXPECT_TRUE(strstr(rep, "copied the program") != NULL);
+    EXPECT_TRUE(strstr(in_read(".local/share/applications/umlec.desktop"), "Icon=umlec\n") != NULL);
+    {   /* the icon: the PNG that is part of the program, where a launcher looks for Icon=umlec */
+        char ip[512]; FILE *f; unsigned char head[8]; long size = 0;
+        in_path(".local/share/icons/hicolor/256x256/apps/umlec.png", ip, sizeof ip);
+        f = fopen(ip, "rb");
+        EXPECT_TRUE(f != NULL);
+        if (f) { EXPECT_EQ((int)fread(head, 1, 8, f), 8); fseek(f, 0, SEEK_END); size = ftell(f); fclose(f); EXPECT_TRUE(memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0); }
+        EXPECT_EQ((int)size, (int)ICON_PNG_LEN);
+    }
     in_done();
 }
 
@@ -70,7 +79,7 @@ APP_TEST(install, uninstall_removes_both_and_says_so_when_there_is_nothing)
     in_new_home();
     in_run("dl/umlec-linux", NULL, false, rep, sizeof rep);
     EXPECT_EQ(in_run("dl/umlec-linux", NULL, true, rep, sizeof rep), 0);
-    EXPECT_TRUE(!in_has(".local/bin/umlec") && !in_has(".local/share/applications/umlec.desktop"));
+    EXPECT_TRUE(!in_has(".local/bin/umlec") && !in_has(".local/share/applications/umlec.desktop") && !in_has(".local/share/icons/hicolor/256x256/apps/umlec.png"));
     EXPECT_TRUE(in_has("dl/umlec-linux"));                                    /* the download stays */
     EXPECT_EQ(in_run("dl/umlec-linux", NULL, true, rep, sizeof rep), 0);
     EXPECT_TRUE(strstr(rep, "nothing to remove") != NULL);

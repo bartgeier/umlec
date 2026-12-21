@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- umlec icon: two UML class boxes joined by an inheritance arrow, on a rounded blue square. Rendered by tools/make_icon.py. -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1b4f8f"/>
+  <g stroke="#0e2a4d" stroke-width="9" stroke-linejoin="round">
+    <rect x="30" y="30" width="116" height="68" rx="7" fill="#ffffff"/>
+    <line x1="30" y1="58" x2="146" y2="58" fill="none"/>
+    <rect x="110" y="158" width="116" height="68" rx="7" fill="#ffffff"/>
+    <line x1="110" y1="186" x2="226" y2="186" fill="none"/>
+  </g>
+  <g stroke="#ffffff" stroke-width="9" stroke-linejoin="round" stroke-linecap="butt">
+    <line x1="128" y1="158" x2="128" y2="134" fill="none"/>
+    <path d="M128 98 L152 134 L104 134 Z" fill="#1b4f8f"/>
+  </g>
+</svg>

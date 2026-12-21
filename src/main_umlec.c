@@ -51,6 +51,7 @@
 #include "check.h"
 #include "fix.h"
 #include "install.h"
+#include "icon.h"
 
 #define PI_F      3.14159265f
 #define TOOL_H    44            /* toolbar height (px) */
@@ -3382,6 +3383,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s\n", msg);
         amalgam_ShowError(msg);                      /* a message box on Windows, where a program without a console prints nothing */
         return 1;
+    }
+    {   /* the window icon (taskbar, Alt+Tab on X11 and Windows; a Wayland desktop takes it from the launcher entry): the PNG that is part of the program */
+        Image ic = LoadImageFromMemory(".png", ICON_PNG, (int)ICON_PNG_LEN);
+        if (ic.data) { ImageFormat(&ic, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8); SetWindowIcon(ic); UnloadImage(ic); }
     }
     SetExitKey(KEY_NULL);
     dl_cleanup_old();                              /* a program renamed aside by the last update is deleted now */
