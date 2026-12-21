@@ -173,6 +173,30 @@ def cmdline_copy():
     os.makedirs(os.path.join(SCR, name), exist_ok=True)
     if os.path.exists(txt): os.remove(txt)
     return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 123", "wait 600", "click 400 170", "wait 400", "cliptext " + txt, "wait 200"], check)
+OFFGRID = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<diagram program="umlet" version="15.1">
+  <zoom_level>10</zoom_level>
+  <element><id>UMLClass</id><coordinates><x>103</x><y>100</y><w>100</w><h>60</h></coordinates><panel_attributes>A</panel_attributes><additional_attributes/></element>
+</diagram>
+"""
+def class_x(path):
+    m = re.search(r"<x>(\d+)</x>", open(path, encoding="utf-8").read()) if os.path.exists(path) else None
+    return int(m.group(1)) if m else None
+def check_fix(name, undo):
+    """The Check button lists what is wrong, Fix all repairs it as ONE undo step: the box at x=103 goes to 100; with `undo` Ctrl+Z puts it back to 103."""
+    def check(tmp, out, took):
+        x = class_x(out)
+        ok = x == (103 if undo else 100) and happened(tmp, "check.open", "issues=1") and happened(tmp, "check.fix", "changes=1 left=0")
+        return ok, "x=%s, trace: %s" % (x, [l for l in trace(tmp) if "check" in l][-4:])
+    steps = ["click 377 22", "wait 500", "click 923 733", "wait 400", "click 1034 733", "wait 400"] + (["key z ctrl", "wait 500"] if undo else [])
+    return run(name, {"a.uxf": OFFGRID}, "TMP/a.uxf " + FR, steps, check)
+def check_select():
+    """A click on a line of the check list selects that element and closes the list (nothing is changed)."""
+    def check(tmp, out, took):
+        x = class_x(out)
+        ok = x == 103 and happened(tmp, "check.select", "element=1") and happened(tmp, "help.close") and not happened(tmp, "check.fix", "changes=")
+        return ok, "x=%s, trace: %s" % (x, [l for l in trace(tmp) if "check" in l or "help" in l][-4:])
+    return run("check_line_selects_element", {"a.uxf": OFFGRID}, "TMP/a.uxf " + FR, ["click 377 22", "wait 500", "click 400 127", "wait 400"], check)
 def fake_github(code, body, later=None):
     """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL).
     `later`: the body from the second request on (a release that appears while the program runs)."""
@@ -339,6 +363,9 @@ scenarios = {
  "update_off_switch": lambda: update_off_switch(),
  "help_keyword_copies": keyword_copy,
  "help_commandline_copies": cmdline_copy,
+ "check_line_selects_element": check_select,
+ "check_button_fix_all": lambda: check_fix("check_button_fix_all", False),
+ "check_fix_is_one_undo_step": lambda: check_fix("check_fix_is_one_undo_step", True),
  "copy_puts_picture_on_clipboard": clip_picture,
  "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
  "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),

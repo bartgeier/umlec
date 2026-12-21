@@ -1220,3 +1220,13 @@ command (`umlec --fix file.uxf`) and paste it into a terminal. The README option
 when one is added. The page is the keywords page with another table: `kw_draw` got the table, the title, the hint and the column
 positions as parameters. Descriptions have to fit 440 px (about 55 characters), the rest of the window is cut off. A test-only option
 `--help-page N` opens page N (0 keys, 1 keywords, 2 command line) at start, for screenshots. Test: scenario `help_commandline_copies`.
+
+## 64. The Check button (2026-12-21)
+
+A toolbar button **Check** (x=346, next to Help; the statistics moved right by 74 px, `UPD_MIN_W` 480 -> 520) opens page 3 of the Help window, `chk_draw`:
+the lines of `check_document()` for the OPEN diagram (the same text as `umlec --check`), or "Nothing found". A click on a line selects the element
+(for an arrow end: the arrow) and centres the sheet on it, then closes the window. **Fix all** runs `fix_document()` on the open diagram, calls
+`touch()`, and the end of the frame commits ONE undo step (`rev != committed_rev`), so Ctrl+Z restores everything; the list is rebuilt, and it
+says how many changes were made and what is left for a person. There is deliberately NO button that runs `--fix` on the file: that overwrites the file
+and cannot be undone. The page reuses `help_open` (so the sheet behind is blocked like for the other Help pages) and `kw_scroll`; the
+test option `--help-page 3` opens it. Tests: `check_button_fix_all`, `check_fix_is_one_undo_step`, `check_line_selects_element`.

@@ -24825,7 +24825,7 @@ static bool file_menu_open = false;
 static bool ctx_open = false;                           /* the right-click menu */
 static bool help_menu_open = false, help_open = false;    /* the Help menu under its button; the table of keys and mouse actions */
 static bool help_fresh = false;                          /* the table was opened in this frame: that click must not close it */
-static int help_page = 0;                                /* 0 keys and mouse, 1 keywords for the text of elements, 2 the command line */
+static int help_page = 0;                                /* 0 keys and mouse, 1 keywords for the text of elements, 2 the command line, 3 check diagram */
 static float kw_scroll = 0;                              /* scroll position of the keyword list (px) */
 
 /* ---- paths: '/' separators everywhere, absolute and canonical ---- */
@@ -25477,7 +25477,7 @@ static void help_show_page(bool on, int page)
     if (on == help_open && (!on || page == help_page)) return;
     help_open = on; help_fresh = on;
     if (on) { help_page = page; kw_scroll = 0; help_menu_open = false; file_menu_open = false; ctx_open = false; }
-    TRACE(on ? "help.open" : "help.close", "table=%s", help_page == 2 ? "commandline" : help_page == 1 ? "keywords" : "keys");
+    TRACE(on ? "help.open" : "help.close", "table=%s", help_page == 3 ? "check" : help_page == 2 ? "commandline" : help_page == 1 ? "keywords" : "keys");
     dirty = true;
 }
 static void help_show(bool on) { help_show_page(on, 0); }
@@ -25695,8 +25695,101 @@ static void kw_draw(int W, int H, const char *const (*T)[3], int tn, const char 
         (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (CheckCollisionPointRec(m, ok) || !CheckCollisionPointRec(m, p)))) help_show(false);
 }
 
+/* Help window page 3, "Check diagram": what `umlec --check` finds in the open document, and a button that repairs it with fix_document(). The repair is
+ * one undo step (the frame's end sees that rev changed). A click on a line selects the element or arrow and shows it. */
+static CkIssue *chk_list = NULL;
+static int chk_n = 0, chk_changes = -1;                 /* chk_changes: -1 = not fixed yet, else how many things the fix changed */
+static void chk_refresh(void) { free(chk_list); chk_list = NULL; chk_n = check_document(&chk_list); }
+static void check_open(void)
+{
+    chk_refresh(); chk_changes = -1;
+    TRACE("check.open", "issues=%d", chk_n);
+    help_show_page(true, 3);
+}
+static void chk_draw(int W, int H)
+{
+    float pw = fminf(900, (float)W - 20), ph = fminf(720, (float)H - 20), content = (float)chk_n*KW_ROW_H, maxs;
+    Rectangle p = { ((float)W - pw)/2, ((float)H - ph)/2, pw, ph }, lr, ok, fixb;
+    Vector2 m = GetMousePosition();
+    Color blue = { 0, 90, 190, 255 }, grey = { 70, 70, 70, 255 };
+    char line[256];
+    int i, hit = -1, arrows = 0;
+    bool can_fix = chk_n > 0;
+    for (i = 0; i < nE; i++) if (E[i].kind == K_REL) arrows++;
+    lr = (Rectangle){ p.x + 8, p.y + 76, p.width - 16, p.height - 76 - 54 };
+    ok = (Rectangle){ p.x + p.width - 100, p.y + p.height - 42, 88, 30 };
+    fixb = (Rectangle){ ok.x - 12 - 110, ok.y, 110, 30 };
+    maxs = fmaxf(0, content - lr.height);
+    if (CheckCollisionPointRec(m, p)) kw_scroll -= GetMouseWheelMove()*KW_ROW_H*3;
+    kw_scroll = clampf(kw_scroll, 0, maxs);
+    DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
+    DrawRectangleRec(p, (Color){ 252, 252, 252, 255 });
+    DrawRectangleLinesEx(p, 1, (Color){ 100, 100, 100, 255 });
+    text_draw("Check diagram", (Vector2){ p.x + 16, p.y + 12 }, 22, BLACK);
+    if (chk_changes < 0 && chk_n == 0)
+        snprintf(line, sizeof line, "Nothing found: %d elements, %d of them arrows; the arrows connect the way UMLet reads them.", nE, arrows);
+    else if (chk_changes < 0)
+        snprintf(line, sizeof line, "%d things UMLet would read differently from what was meant. Click a line to select it; Fix all repairs what it can.", chk_n);
+    else if (chk_n == 0)
+        snprintf(line, sizeof line, "Fixed: %d changes made, nothing left. Ctrl+Z takes them back.", chk_changes);
+    else if (chk_changes == 0)
+        snprintf(line, sizeof line, "Nothing could be repaired by itself: %d things are left for a person. Click a line to select it.", chk_n);
+    else
+        snprintf(line, sizeof line, "%d changes made (Ctrl+Z takes them back); %d things are left for a person. Click a line to select it.", chk_changes, chk_n);
+    text_draw(line, (Vector2){ p.x + 16, p.y + 46 }, 15, grey);
+    DrawLine((int)(p.x + 8), (int)(lr.y - 2), (int)(p.x + p.width - 8), (int)(lr.y - 2), (Color){ 190, 190, 190, 255 });
+    BeginScissorMode((int)lr.x, (int)lr.y, (int)lr.width, (int)lr.height);
+    for (i = 0; i < chk_n; i++) {
+        float y = lr.y + (float)i*KW_ROW_H - kw_scroll;
+        Rectangle row = { lr.x, y, lr.width - 12, KW_ROW_H };
+        if (y + KW_ROW_H < lr.y || y > lr.y + lr.height) continue;
+        if (CheckCollisionPointRec(m, row) && CheckCollisionPointRec(m, lr)) { hit = i; DrawRectangleRec(row, (Color){ 200, 220, 255, 255 }); }
+        check_describe(&chk_list[i], line, sizeof line);
+        text_draw(line, (Vector2){ lr.x + 8, y + 3 }, 15, BLACK);
+    }
+    EndScissorMode();
+    if (maxs > 0) {
+        float th = fmaxf(24, lr.height*lr.height/content), ty = lr.y + (lr.height - th)*(kw_scroll/maxs);
+        DrawRectangle((int)(lr.x + lr.width - 8), (int)ty, 6, (int)th, (Color){ 170, 170, 170, 255 });
+    }
+    DrawRectangleRec(fixb, !can_fix ? (Color){ 240, 240, 240, 255 } : CheckCollisionPointRec(m, fixb) ? (Color){ 200, 220, 255, 255 } : (Color){ 225, 225, 225, 255 });
+    DrawRectangleLinesEx(fixb, 1, can_fix ? (Color){ 110, 110, 110, 255 } : (Color){ 200, 200, 200, 255 });
+    text_draw_s("Fix all", (Vector2){ fixb.x + (fixb.width - text_w("Fix all", 18))/2, fixb.y + 6 }, 18, can_fix ? blue : (Color){ 170, 170, 170, 255 }, FS_BOLD);
+    DrawRectangleRec(ok, CheckCollisionPointRec(m, ok) ? (Color){ 200, 220, 255, 255 } : (Color){ 225, 225, 225, 255 });
+    DrawRectangleLinesEx(ok, 1, (Color){ 110, 110, 110, 255 });
+    text_draw("Close", (Vector2){ ok.x + (ok.width - text_w("Close", 18))/2, ok.y + 6 }, 18, BLACK);
+    if (help_fresh) { help_fresh = false; return; }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (can_fix && CheckCollisionPointRec(m, fixb)) {
+            FixChange *c = NULL;
+            int n = fix_document(&c);
+            free(c);
+            if (n) { touch(); dirty = true; title_dirty = true; pending_kind = UC_ACTION; }
+            chk_changes = n;
+            chk_refresh();
+            kw_scroll = 0;
+            TRACE("check.fix", "changes=%d left=%d", n, chk_n);
+            return;
+        }
+        if (hit >= 0) {
+            int idx = chk_list[hit].rel >= 0 ? chk_list[hit].rel : chk_list[hit].el;
+            Rectangle b = elem_extent(&E[idx]);
+            sel_clear(); E[idx].sel = true;
+            cam.x = b.x + b.width/2 - ((float)(W - PANEL_W)/2)/cam.zoom;                 /* show it in the middle of the sheet */
+            cam.y = b.y + b.height/2 - ((float)TB_H + (float)(H - TB_H)/2)/cam.zoom;
+            dirty = true;
+            TRACE("check.select", "element=%d", idx + 1);
+            help_show(false);
+            return;
+        }
+    }
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) ||
+        (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && (CheckCollisionPointRec(m, ok) || !CheckCollisionPointRec(m, p)))) help_show(false);
+}
+
 static void help_draw(int W, int H)
 {
+    if (help_page == 3) { chk_draw(W, H); return; }
     if (help_page == 1) { kw_draw(W, H, KEYWORDS, KEYWORDS_N, "Keywords for the text of an element", "Click a line to copy it, then paste it with Ctrl+V into the text of an element (a line of its own).",
                                   "Copy", "What it does", "Used for", 268, 668, "paste it with Ctrl+V into the text of an element"); return; }
     if (help_page == 2) { kw_draw(W, H, CMDLINE, CMDLINE_N, "Command line", "Click a line to copy it, then paste it into a terminal (replace file.uxf by your file).",
@@ -25895,7 +25988,7 @@ static void upd_wizard_draw(int W, int H)
 /* the button at the right end of the toolbar, with the program's version at its left (when there is room: the statistics sit at the left) */
 /* The button never disappears: in a narrow window its label is shortened. The statistics text (left) and the version (beside the button) give way. */
 #define UPD_LABEL_SHORT "Update"
-#define UPD_MIN_W 480                                   /* the window cannot be made narrower: File ... Help (to x=342) and the button must fit */
+#define UPD_MIN_W 520                                   /* the window cannot be made narrower: File ... Check (to x=408) and the short button must fit */
 static int shown_fps = 0;                          /* the frame rate shown in the toolbar (updated while the program is active) */
 static const char *tb_stats(void) { return TextFormat("%d el  %d vis  %d%%  %d fps", nE, vis_count, (int)(cam.zoom*100 + 0.5f), shown_fps); }
 static float upd_bw(bool shortl) { return text_w(shortl ? UPD_LABEL_SHORT : UPD_LABEL, 18) + 24; }
@@ -25904,7 +25997,7 @@ static float upd_bw(bool shortl) { return text_w(shortl ? UPD_LABEL_SHORT : UPD_
  * The statistics width is rounded up to 20 px so that a changing number does not make the layout flicker. */
 static void tb_layout(int W, bool *shortl, bool *ver, bool *stats)
 {
-    float sx = 356 + 20.0f*ceilf(text_w(tb_stats(), 16)/20.0f);               /* where the statistics text ends */
+    float sx = 430 + 20.0f*ceilf(text_w(tb_stats(), 16)/20.0f);               /* where the statistics text ends */
     float vw = 12 + text_w(TextFormat("umlec v%s", UMLEC_VERSION), 16);
     float bl = (float)W - 8 - upd_bw(false), bs = (float)W - 8 - upd_bw(true);   /* the left edge of the long / the short button */
     *shortl = false; *ver = true; *stats = true;
@@ -26601,7 +26694,7 @@ int main(int argc, char **argv)
         else msg_open(MSG_ERROR, "Could not open\nsome/file.uxf\nIt is not a readable UMLet diagram.", AFTER_NONE, NULL, NULL);
     }
     if (hook_menu) file_menu_open = true;
-    if (hook_help) help_show_page(true, hook_help - 1);
+    if (hook_help == 4) check_open(); else if (hook_help) help_show_page(true, hook_help - 1);
     idle_ok = !(bench || max_frames || shot);          /* scripted runs count frames: keep them free-running */
     if (max_frames || exit_save) signal(SIGTERM, on_stop_signal);
     last_activity = GetTime();
@@ -27062,8 +27155,9 @@ int main(int argc, char **argv)
         {
             bool shortl, ver, stats;
             tb_layout(W, &shortl, &ver, &stats);
-            if (stats) text_draw(tb_stats(), (Vector2){ 356, 14 }, 16, DARKGRAY);
+            if (stats) text_draw(tb_stats(), (Vector2){ 430, 14 }, 16, DARKGRAY);
         }
+        if (GuiButton((Rectangle){ 346, 7, 62, 30 }, "Check")) check_open();
         if (GuiButton((Rectangle){ 280, 7, 62, 30 }, "Help")) { help_menu_open = !help_menu_open; file_menu_open = false; if (help_menu_open) TRACE("menu.open", "kind=help"); }
         {
             Rectangle dr = { (float)(W - PANEL_W + 10), (float)(TB_H + 6), (float)(PANEL_W - 20), 28 };
