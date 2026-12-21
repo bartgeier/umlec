@@ -1181,7 +1181,19 @@ On `examples/diagrams.uxf` (a real diagram, 309 elements) it lists 21 arrow ends
 Known difference, not changed: the EDITOR's own glue (`src/glue.c`, section 5) keeps ends within 5 of the bounding rectangle, UMLet within 9 of
 the sticking polygon. Moving a box in umlec therefore carries fewer arrow ends than in UMLet (6 to 8 px away, and ends near the slanted
 sides of a use case). To be decided: make `glue` follow UMLet exactly.
-Not done yet: `--fix`.
+
+`umlec --fix FILE [--out FILE2]` (`src/fix.c`, headless, tests `tests/test_fix.inc`, three mutations checked):
+1. every non-arrow element goes onto the grid of 10 by rounding BOTH edges (203..307 becomes 200..310), at least 10 big;
+2. every arrow end that is close to an element (more than `ON_BORDER` = 0.75 and at most 20 px from its sticking polygon, so it also covers what
+   step 1 moved: 5 px at most) is put ON the border of the nearest element. It slides along its last segment (the line through the end and its
+   neighbour) to where that line cuts the polygon, so a horizontal or vertical arrow stays so and a slanted one keeps its angle; if the line does
+   not reach the element within 30 px the nearest point of the border is used. The result is a whole number, so UMLet's cutting changes nothing;
+3. the text of an element is never touched (scripts such as `customelement=` survive), neither are ends farther than 20 px (free ends).
+It prints every change, writes FILE back (or the copy), then runs `--check` on the result: exit 0 nothing left, 1 something is left (an end stuck to two
+elements at once is left to a person), 2 the file could not be read or written. A second run changes nothing.
+First version of step "stuck ends follow their element" was removed: the border snapping already does it and the proportional move bent straight arrows
+(two tests passed with it removed, which showed it was redundant).
+On a copy of `examples/diagrams.uxf`: 9 ends moved by 10 to 20 px, 1 ambiguous end left (two class boxes 10 px apart).
 
 Scripting in UMLet files (asked 2026-12-21; nothing is closed by `--check`): UMLet has two kinds. (1) `customelement=` in the text of an element, followed by
 drawing commands (`drawLine(..)`, `drawRectangle(..)` ... with fg, bg, lt, lw): a small language read by `CustomDrawingParserImpl`, nothing is compiled.

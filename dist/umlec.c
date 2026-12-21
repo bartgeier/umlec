@@ -4295,6 +4295,9 @@ void dl_exec_new(int argc, char **argv)
  * (DEFAULT_GRID_SIZE - 1). A stuck end follows the element when it is moved or resized; an end that is not stuck stays where it is. */
 #define STICK_DIST 9.0f
 
+/* An end this close (px) to the border of a use case counts as on it: a whole-number point cannot lie exactly on a slanted side. */
+#define ON_BORDER 0.75f
+
 typedef enum {
     CK_OFF_BORDER,      /* the end is stuck to an element but not ON its border: a gap or an overlap (dist = how far) */
     CK_NOT_STUCK,       /* the end is close to an element (dist px) but not close enough: it will not follow it */
@@ -4307,6 +4310,9 @@ typedef struct { CkKind kind; int rel, end, el, el2; float dist; } CkIssue;   /*
 /* The distance from the absolute point (px, py) to the sticking border of element e, the way UMLet measures it: the border of a
  * use case is an octagon, any other element is its rectangle. */
 float stick_dist(const Elem *e, float px, float py);
+
+/* The sticking polygon of element e in the diagram (absolute points, in order; the last one connects to the first); returns how many points (4 or 8). */
+int stick_polygon(const Elem *e, Pt out[8]);
 
 /* Where UMLet puts point `i` of arrow r in the diagram: the integer part of the arrow's position plus the integer part of the point. */
 Pt rel_end_abs(const Elem *r, int i);
@@ -4336,22 +4342,30 @@ static float seg_dist(float px, float py, float ax, float ay, float bx, float by
     return hypotf(px - qx, py - qy);
 }
 
-float stick_dist(const Elem *e, float px, float py)
+int stick_polygon(const Elem *e, Pt out[8])
 {
     float x = (float)(int)e->x, y = (float)(int)e->y, w = (float)(int)e->w, h = (float)(int)e->h;     /* UMLet works with whole numbers */
-    float P[8][2];
     int n, i;
-    float best = 1e30f;
     if (e->shape == SH_ELLIPSE) {            /* UseCase.java: an octagon */
         float q[8][2] = { { w/4, 0 }, { w*3/4, 0 }, { w, h/4 }, { w, h*3/4 }, { w*3/4, h }, { w/4, h }, { 0, h*3/4 }, { 0, (float)(int)(h/4) } };
-        memcpy(P, q, sizeof q); n = 8;
+        for (i = 0; i < 8; i++) { out[i].x = x + q[i][0]; out[i].y = y + q[i][1]; }
+        n = 8;
     } else {                                 /* SimpleStickingPolygonGenerator: the rectangle */
         float q[4][2] = { { 0, 0 }, { w, 0 }, { w, h }, { 0, h } };
-        memcpy(P, q, sizeof q); n = 4;
+        for (i = 0; i < 4; i++) { out[i].x = x + q[i][0]; out[i].y = y + q[i][1]; }
+        n = 4;
     }
+    return n;
+}
+
+float stick_dist(const Elem *e, float px, float py)
+{
+    Pt P[8];
+    int n = stick_polygon(e, P), i;
+    float best = 1e30f;
     for (i = 0; i < n; i++) {
         int j = (i + 1) % n;
-        float d = seg_dist(px, py, x + P[i][0], y + P[i][1], x + P[j][0], y + P[j][1]);
+        float d = seg_dist(px, py, P[i].x, P[i].y, P[j].x, P[j].y);
         if (d < best) best = d;
     }
     return best;
@@ -4363,7 +4377,7 @@ Pt rel_end_abs(const Elem *r, int i)
     return p;
 }
 
-static void add(CkIssue **a, int *n, int *cap, CkKind kind, int rel, int end, int el, int el2, float dist)
+static void ck_add(CkIssue **a, int *n, int *cap, CkKind kind, int rel, int end, int el, int el2, float dist)
 {
     CkIssue *c;
     if (*n == *cap) { *cap = *cap ? *cap*2 : 16; *a = xrealloc(*a, (size_t)*cap*sizeof(CkIssue)); }
@@ -4378,7 +4392,7 @@ int check_document(CkIssue **out)
     for (i = 0; i < nE; i++) {
         const Elem *e = &E[i];
         if (e->kind == K_REL) continue;
-        if (fmodf(e->x, 10) != 0 || fmodf(e->y, 10) != 0 || fmodf(e->w, 10) != 0 || fmodf(e->h, 10) != 0) add(&a, &n, &cap, CK_OFF_GRID, -1, 0, i, -1, 0);
+        if (fmodf(e->x, 10) != 0 || fmodf(e->y, 10) != 0 || fmodf(e->w, 10) != 0 || fmodf(e->h, 10) != 0) ck_add(&a, &n, &cap, CK_OFF_GRID, -1, 0, i, -1, 0);
     }
     for (i = 0; i < nE; i++) {
         const Elem *r = &E[i];
@@ -4397,9 +4411,9 @@ int check_document(CkIssue **out)
             for (k = 0; k < nE && near_d < STICK_DIST; k++)           /* a second element that holds the end as well */
                 if (k != near_el && E[k].kind != K_REL && stick_dist(&E[k], p.x, p.y) < STICK_DIST) { second = k; break; }
             if (near_d < STICK_DIST) {
-                if (near_d > 0.5f) add(&a, &n, &cap, CK_OFF_BORDER, i, end, near_el, -1, near_d);
-                if (second >= 0) add(&a, &n, &cap, CK_AMBIGUOUS, i, end, near_el, second, near_d);
-            } else if (near_d <= 20.0f) add(&a, &n, &cap, CK_NOT_STUCK, i, end, near_el, -1, near_d);
+                if (near_d > ON_BORDER) ck_add(&a, &n, &cap, CK_OFF_BORDER, i, end, near_el, -1, near_d);
+                if (second >= 0) ck_add(&a, &n, &cap, CK_AMBIGUOUS, i, end, near_el, second, near_d);
+            } else if (near_d <= 20.0f) ck_add(&a, &n, &cap, CK_NOT_STUCK, i, end, near_el, -1, near_d);
         }
     }
     *out = a;
@@ -4456,6 +4470,200 @@ int check_files(int n, char **files)
     return status;
 }
 
+/* ---------------- src/fix.c ---------------- */
+/* fix.c -- puts a diagram right for UMLet: the repair that goes with check.c. No window code. */
+/* fix.h -- put a diagram right for UMLet: elements on the grid, arrow ends on the borders (see fix.c) */
+#ifndef UMLEC_FIX_H
+#define UMLEC_FIX_H
+
+typedef enum { FX_ELEMENT, FX_END } FixKind;
+/* what was changed: an element (idx; rect old -> new) or an arrow end (idx = the arrow, end; point old -> new) */
+typedef struct { FixKind kind; int idx, end; float ox, oy, ow, oh, nx, ny, nw, nh; } FixChange;
+
+/* Fix the open document: every element goes onto the grid of 10 (both edges are rounded); then every arrow end that --check would report
+ * as off the border or too far (up to 20 px, which also covers what the grid moved) is put ON the border of the nearest element,
+ * sliding along its last segment so a straight arrow stays straight. The text of the elements
+ * is never touched. Returns the number of changes; *out is a new array (free it), or NULL. */
+int fix_document(FixChange **out);
+
+void fix_describe(const FixChange *c, char *buf, size_t n);
+
+/* umlec --fix FILE [--out FILE2]: fix FILE and write it back (or to FILE2) and say what was done. Exit status: 0 everything is right now,
+ * 1 something is left that needs a person (it is listed), 2 the file could not be read or written. */
+int fix_file(const char *file, const char *out);
+
+#endif
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FIX_REACH 20.0f         /* an end this far from an element (or less) is moved onto its border; the same limit as --check */
+
+static float grid10(float v) { return roundf(v/10.0f)*10.0f; }
+
+static float cross2(float ax, float ay, float bx, float by) { return ax*by - ay*bx; }
+
+/* where the line through p in direction d (a unit vector) cuts the polygon: the cut with the smallest |t| (p + t d), at most maxt away */
+static bool ray_hit(Pt p, Pt d, const Pt *P, int n, float maxt, Pt *out)
+{
+    int i;
+    float best = 1e30f;
+    bool found = false;
+    for (i = 0; i < n; i++) {
+        Pt A = P[i], B = P[(i + 1) % n];
+        float rx = B.x - A.x, ry = B.y - A.y, den = cross2(d.x, d.y, rx, ry), t, s;
+        if (fabsf(den) < 1e-6f) continue;                       /* parallel to this side */
+        t = cross2(A.x - p.x, A.y - p.y, rx, ry)/den;
+        s = cross2(A.x - p.x, A.y - p.y, d.x, d.y)/den;
+        if (s < -1e-4f || s > 1.0001f || fabsf(t) > maxt) continue;
+        if (fabsf(t) < best) { best = fabsf(t); out->x = p.x + t*d.x; out->y = p.y + t*d.y; found = true; }
+    }
+    return found;
+}
+
+/* the point of the polygon nearest to p */
+static Pt nearest_on(Pt p, const Pt *P, int n)
+{
+    int i;
+    float best = 1e30f;
+    Pt res = P[0];
+    for (i = 0; i < n; i++) {
+        Pt A = P[i], B = P[(i + 1) % n];
+        float dx = B.x - A.x, dy = B.y - A.y, m = dx*dx + dy*dy, u = m > 0 ? ((p.x - A.x)*dx + (p.y - A.y)*dy)/m : 0, qx, qy, d;
+        u = u < 0 ? 0 : (u > 1 ? 1 : u);
+        qx = A.x + u*dx; qy = A.y + u*dy;
+        d = hypotf(p.x - qx, p.y - qy);
+        if (d < best) { best = d; res.x = qx; res.y = qy; }
+    }
+    return res;
+}
+
+/* put point `idx` of arrow r at the absolute position (ax, ay) */
+static void set_point(Elem *r, int idx, float ax, float ay)
+{
+    Pt tmp[REL_MAX_PTS + 1];
+    int i, n = r->npts;
+    if (n > REL_MAX_PTS) return;
+    for (i = 0; i < n; i++) tmp[i] = rel_abs_pt(r, i);
+    tmp[idx].x = ax; tmp[idx].y = ay;
+    rel_set_abs(r, tmp, n);
+}
+
+static void fix_add(FixChange **a, int *n, int *cap, FixChange c)
+{
+    if (*n == *cap) { *cap = *cap ? *cap*2 : 16; *a = xrealloc(*a, (size_t)*cap*sizeof(FixChange)); }
+    (*a)[(*n)++] = c;
+}
+
+static int nearest_element(Pt p, float *dist)
+{
+    int k, best = -1;
+    float bd = 1e30f;
+    for (k = 0; k < nE; k++) {
+        float d;
+        if (E[k].kind == K_REL) continue;
+        d = stick_dist(&E[k], p.x, p.y);
+        if (d < bd) { bd = d; best = k; }
+    }
+    *dist = bd;
+    return best;
+}
+
+int fix_document(FixChange **out)
+{
+    FixChange *a = NULL;
+    int n = 0, cap = 0, i, end;
+    Pt *orig = xrealloc(NULL, (size_t)(2*nE + 2)*sizeof(Pt));            /* [2*arrow + end]: where the end was */
+    Pt *r0 = xrealloc(NULL, ((size_t)nE + 1)*sizeof(Pt));                /* elements: x, y before */
+    Pt *s0 = xrealloc(NULL, ((size_t)nE + 1)*sizeof(Pt));                /* elements: w, h before */
+
+    /* 1. where everything is now */
+    for (i = 0; i < nE; i++) { r0[i].x = E[i].x; r0[i].y = E[i].y; s0[i].x = E[i].w; s0[i].y = E[i].h; }
+    for (i = 0; i < nE; i++) {
+        const Elem *r = &E[i];
+        if (r->kind != K_REL || r->npts < 2) continue;
+        for (end = 0; end < 2; end++) orig[2*i + end] = rel_abs_pt(r, end ? r->npts - 1 : 0);
+    }
+    /* 2. every element on the grid: both edges are rounded */
+    for (i = 0; i < nE; i++) {
+        Elem *e = &E[i];
+        float x0, x1, y0, y1;
+        if (e->kind == K_REL) continue;
+        x0 = grid10(e->x); x1 = grid10(e->x + e->w); if (x1 - x0 < 10) x1 = x0 + 10;
+        y0 = grid10(e->y); y1 = grid10(e->y + e->h); if (y1 - y0 < 10) y1 = y0 + 10;
+        if (x0 != e->x || y0 != e->y || x1 - x0 != e->w || y1 - y0 != e->h) { e->x = x0; e->y = y0; e->w = x1 - x0; e->h = y1 - y0; touch(); }
+    }
+    /* 3. every arrow end that is close to an element (the grid moved the borders by 5 px at most) is put ON its border */
+    for (i = 0; i < nE; i++) {
+        Elem *r = &E[i];
+        if (r->kind != K_REL || r->npts < 2) continue;
+        for (end = 0; end < 2; end++) {
+            int idx = end ? r->npts - 1 : 0;
+            Pt p, q, d, P[8], hit;
+            float dist, len;
+            int np, near_el;
+            p = rel_end_abs(r, idx);
+            near_el = nearest_element(p, &dist);
+            if (near_el < 0 || dist <= ON_BORDER || dist > FIX_REACH) continue;
+            np = stick_polygon(&E[near_el], P);
+            q = rel_abs_pt(r, end ? idx - 1 : 1);                                   /* the neighbour: the end slides along this segment */
+            d.x = p.x - q.x; d.y = p.y - q.y; len = hypotf(d.x, d.y);
+            if (len > 0.5f) { d.x /= len; d.y /= len; }
+            if (len > 0.5f && ray_hit(p, d, P, np, 30.0f, &hit)) { }
+            else hit = nearest_on(p, P, np);
+            set_point(r, idx, roundf(hit.x), roundf(hit.y));
+        }
+    }
+    /* what changed */
+    for (i = 0; i < nE; i++) {
+        if (E[i].kind == K_REL) {
+            for (end = 0; end < 2 && E[i].npts >= 2; end++) {
+                Pt now = rel_abs_pt(&E[i], end ? E[i].npts - 1 : 0), was = orig[2*i + end];
+                if (now.x != was.x || now.y != was.y) { FixChange c = { FX_END, i, end, was.x, was.y, 0, 0, now.x, now.y, 0, 0 }; fix_add(&a, &n, &cap, c); }
+            }
+        } else if (r0[i].x != E[i].x || r0[i].y != E[i].y || s0[i].x != E[i].w || s0[i].y != E[i].h) {
+            FixChange c = { FX_ELEMENT, i, 0, r0[i].x, r0[i].y, s0[i].x, s0[i].y, E[i].x, E[i].y, E[i].w, E[i].h };
+            fix_add(&a, &n, &cap, c);
+        }
+    }
+    free(orig); free(r0); free(s0);
+    *out = a;
+    return n;
+}
+
+void fix_describe(const FixChange *c, char *buf, size_t n)
+{
+    const Elem *e = &E[c->idx];
+    char t[32]; int j = 0;
+    while (j < (int)sizeof t - 1 && j < e->tlen && e->text[j] != '\n') { t[j] = e->text[j]; j++; }
+    t[j] = 0;
+    if (c->kind == FX_ELEMENT)
+        snprintf(buf, n, "#%d %s \"%s\": x=%g y=%g w=%g h=%g  ->  x=%g y=%g w=%g h=%g", c->idx + 1, e->id, t, c->ox, c->oy, c->ow, c->oh, c->nx, c->ny, c->nw, c->nh);
+    else
+        snprintf(buf, n, "#%d %s end: (%g, %g)  ->  (%g, %g)", c->idx + 1, c->end ? "last" : "first", c->ox, c->oy, c->nx, c->ny);
+}
+
+int fix_file(const char *file, const char *out)
+{
+    FixChange *ch = NULL;
+    CkIssue *left = NULL;
+    int n, i, remaining, status;
+    if (!load_uxf(file)) { fprintf(stderr, "%s: cannot read it as a UMLet diagram\n", file); return 2; }
+    n = fix_document(&ch);
+    for (i = 0; i < n; i++) { char line[400]; fix_describe(&ch[i], line, sizeof line); printf("  %s\n", line); }
+    free(ch);
+    if ((n > 0 || out) && !save_uxf(out ? out : file)) { fprintf(stderr, "%s: cannot write it\n", out ? out : file); clear_all(); return 2; }
+    remaining = check_document(&left);
+    printf("%s: %d change%s%s%s", file, n, n == 1 ? "" : "s", out ? ", written to " : (n ? ", written back" : ", nothing to do"), out ? out : "");
+    if (remaining) printf("; %d thing%s left for a person:\n", remaining, remaining == 1 ? "" : "s"); else printf("; nothing left\n");
+    for (i = 0; i < remaining; i++) { char line[400]; check_describe(&left[i], line, sizeof line); printf("  %s\n", line); }
+    status = remaining ? 1 : 0;
+    free(left);
+    clear_all();
+    return status;
+}
+
 /* ---------------- src/main_umlec.c ---------------- */
 /* main_umlec.c -- umlec: a small native UMLet-style UML editor.
  * (The single-file distribution dist/umlec.c is GENERATED from this file by tools/make_single.py; never edit that one.)
@@ -4466,6 +4674,7 @@ int check_files(int n, char **files)
  * behaviour only; no UMLet source code is used.
  *
  * Usage: umlec --check file.uxf ...   (no window: what is wrong with the arrows and the grid; exit status 0 = nothing found)
+ *        umlec --fix file.uxf [--out other.uxf]   (no window: put it right: grid, arrow ends on the borders)
  *        umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates] [--no-update-check]
  */
 /* (raylib public header: see above) */
@@ -26195,6 +26404,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
+        else if (!strcmp(argv[a], "--fix") && a + 1 < argc) { const char *f = argv[++a], *o = (a + 2 < argc && !strcmp(argv[a + 1], "--out")) ? argv[a + 2] : NULL; return fix_file(f, o); }
         else if (!strcmp(argv[a], "--check")) { int first = ++a; while (a < argc && strncmp(argv[a], "--", 2)) a++; return check_files(a - first, argv + first); }
         else if (!strcmp(argv[a], "--check-updates")) check_updates = true;
         else if (!strcmp(argv[a], "--no-update-check")) no_update_check = true;

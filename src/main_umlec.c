@@ -7,6 +7,7 @@
  * behaviour only; no UMLet source code is used.
  *
  * Usage: umlec --check file.uxf ...   (no window: what is wrong with the arrows and the grid; exit status 0 = nothing found)
+ *        umlec --fix file.uxf [--out other.uxf]   (no window: put it right: grid, arrow ends on the borders)
  *        umlec [file.uxf ...] [--line-width N] [--trace FILE|-] [--frames N] [--shot out.png] [--bench] [--version] [--check-updates] [--no-update-check]
  */
 #include "../amalgam/raylib_amalgam.h"
@@ -48,6 +49,7 @@
 #include "palette.h"
 #include "update.h"
 #include "check.h"
+#include "fix.h"
 
 #define PI_F      3.14159265f
 #define TOOL_H    44            /* toolbar height (px) */
@@ -3212,6 +3214,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
+        else if (!strcmp(argv[a], "--fix") && a + 1 < argc) { const char *f = argv[++a], *o = (a + 2 < argc && !strcmp(argv[a + 1], "--out")) ? argv[a + 2] : NULL; return fix_file(f, o); }
         else if (!strcmp(argv[a], "--check")) { int first = ++a; while (a < argc && strncmp(argv[a], "--", 2)) a++; return check_files(a - first, argv + first); }
         else if (!strcmp(argv[a], "--check-updates")) check_updates = true;
         else if (!strcmp(argv[a], "--no-update-check")) no_update_check = true;

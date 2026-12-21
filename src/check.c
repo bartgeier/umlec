@@ -19,22 +19,30 @@ static float seg_dist(float px, float py, float ax, float ay, float bx, float by
     return hypotf(px - qx, py - qy);
 }
 
-float stick_dist(const Elem *e, float px, float py)
+int stick_polygon(const Elem *e, Pt out[8])
 {
     float x = (float)(int)e->x, y = (float)(int)e->y, w = (float)(int)e->w, h = (float)(int)e->h;     /* UMLet works with whole numbers */
-    float P[8][2];
     int n, i;
-    float best = 1e30f;
     if (e->shape == SH_ELLIPSE) {            /* UseCase.java: an octagon */
         float q[8][2] = { { w/4, 0 }, { w*3/4, 0 }, { w, h/4 }, { w, h*3/4 }, { w*3/4, h }, { w/4, h }, { 0, h*3/4 }, { 0, (float)(int)(h/4) } };
-        memcpy(P, q, sizeof q); n = 8;
+        for (i = 0; i < 8; i++) { out[i].x = x + q[i][0]; out[i].y = y + q[i][1]; }
+        n = 8;
     } else {                                 /* SimpleStickingPolygonGenerator: the rectangle */
         float q[4][2] = { { 0, 0 }, { w, 0 }, { w, h }, { 0, h } };
-        memcpy(P, q, sizeof q); n = 4;
+        for (i = 0; i < 4; i++) { out[i].x = x + q[i][0]; out[i].y = y + q[i][1]; }
+        n = 4;
     }
+    return n;
+}
+
+float stick_dist(const Elem *e, float px, float py)
+{
+    Pt P[8];
+    int n = stick_polygon(e, P), i;
+    float best = 1e30f;
     for (i = 0; i < n; i++) {
         int j = (i + 1) % n;
-        float d = seg_dist(px, py, x + P[i][0], y + P[i][1], x + P[j][0], y + P[j][1]);
+        float d = seg_dist(px, py, P[i].x, P[i].y, P[j].x, P[j].y);
         if (d < best) best = d;
     }
     return best;
@@ -46,7 +54,7 @@ Pt rel_end_abs(const Elem *r, int i)
     return p;
 }
 
-static void add(CkIssue **a, int *n, int *cap, CkKind kind, int rel, int end, int el, int el2, float dist)
+static void ck_add(CkIssue **a, int *n, int *cap, CkKind kind, int rel, int end, int el, int el2, float dist)
 {
     CkIssue *c;
     if (*n == *cap) { *cap = *cap ? *cap*2 : 16; *a = xrealloc(*a, (size_t)*cap*sizeof(CkIssue)); }
@@ -61,7 +69,7 @@ int check_document(CkIssue **out)
     for (i = 0; i < nE; i++) {
         const Elem *e = &E[i];
         if (e->kind == K_REL) continue;
-        if (fmodf(e->x, 10) != 0 || fmodf(e->y, 10) != 0 || fmodf(e->w, 10) != 0 || fmodf(e->h, 10) != 0) add(&a, &n, &cap, CK_OFF_GRID, -1, 0, i, -1, 0);
+        if (fmodf(e->x, 10) != 0 || fmodf(e->y, 10) != 0 || fmodf(e->w, 10) != 0 || fmodf(e->h, 10) != 0) ck_add(&a, &n, &cap, CK_OFF_GRID, -1, 0, i, -1, 0);
     }
     for (i = 0; i < nE; i++) {
         const Elem *r = &E[i];
@@ -80,9 +88,9 @@ int check_document(CkIssue **out)
             for (k = 0; k < nE && near_d < STICK_DIST; k++)           /* a second element that holds the end as well */
                 if (k != near_el && E[k].kind != K_REL && stick_dist(&E[k], p.x, p.y) < STICK_DIST) { second = k; break; }
             if (near_d < STICK_DIST) {
-                if (near_d > 0.5f) add(&a, &n, &cap, CK_OFF_BORDER, i, end, near_el, -1, near_d);
-                if (second >= 0) add(&a, &n, &cap, CK_AMBIGUOUS, i, end, near_el, second, near_d);
-            } else if (near_d <= 20.0f) add(&a, &n, &cap, CK_NOT_STUCK, i, end, near_el, -1, near_d);
+                if (near_d > ON_BORDER) ck_add(&a, &n, &cap, CK_OFF_BORDER, i, end, near_el, -1, near_d);
+                if (second >= 0) ck_add(&a, &n, &cap, CK_AMBIGUOUS, i, end, near_el, second, near_d);
+            } else if (near_d <= 20.0f) ck_add(&a, &n, &cap, CK_NOT_STUCK, i, end, near_el, -1, near_d);
         }
     }
     *out = a;

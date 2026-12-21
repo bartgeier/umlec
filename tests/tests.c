@@ -82,6 +82,7 @@ static void undo_setup(void)
 #include "test_trace.inc"
 #include "test_update.inc"
 #include "test_check.inc"
+#include "test_fix.inc"
 
 UTEST_STATE();
 int main(int argc, const char *const argv[])
