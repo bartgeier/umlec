@@ -405,19 +405,65 @@ Known gaps / next steps:
 - Markup keys such as `m1/m2/r1/r2` (relation labels) are ignored.
 - Only Linux/X11 verified. `src/main_umlec.c` now includes `font_data.h` and the amalgam headers; a single-file distribution (everything inlined) is still to do.
 
-## 6. Architecture (sketch)
+## 6. Architecture (rewritten 2026-12-20, replaces the 2026-11-22 sketch)
 
-```
-src/main_umlec.c
-  #include "raylib_amalgam.h"   (+ raygui)
-  model     : Element[], Relation[], undo stack
-  markup    : text -> layout/draw commands
-  uxf       : XML reader/writer (small hand-written parser)
-  render    : draw elements via raylib
-  ui        : canvas input, properties panel (own multi-line editor)
-```
+### 6.1 Build units
 
-raygui text boxes are basic, so the multi-line properties editor is hand-written.
+| Path | Role |
+|---|---|
+| `src/main_umlec.c`, `src/font_data.h` | The whole application: ONE translation unit (D4). Includes `../amalgam/...`. |
+| `amalgam/` | raylib + raygui as one generated file (`tools/amalgamate.py`). Not in git. |
+| `dist/umlec.c` | GENERATED single file for others (`./build.sh single`). Never edited. |
+| `tests/` | `tests.c` includes `src/main_umlec.c` (main renamed) and the `test_*.inc` files; utest.h. |
+| `tools/` | Generators, UI-test helpers (Xvfb, XSendEvent), release check. |
+
+The application is compiled BEFORE `windows.h` and cannot include it. The few Windows calls it needs
+live in the amalgam: `amalgam_ProcStart`, `amalgam_ProcPoll`, `amalgam_ProcKill`, `amalgam_ExePath`.
+
+### 6.2 Parts of `src/main_umlec.c` (file order; each starts with a banner comment)
+
+1. model (`Elem`, `E[]`, undo identity) and tracing (`--trace`)
+2. text buffer and element lifecycle; style parsing (`parse_style`: the markup of an element)
+3. relation editing, view helpers
+4. UXF I/O (hand-written XML reader/writer, zoom-level rescaling)
+5. rendering: fonts, strokes, smooth edges, word wrap, resize handles, draw order (layer, then z)
+6. PNG export
+7. hit testing, glued relation endpoints
+8. properties editor (own multi-line editor; raygui text boxes are too basic) and text selection
+9. undo/redo, clipboard
+10. palettes
+11. files: dialogs, paths, folder listing; documents and tabs
+12. Help (keys and mouse table, keywords for element text)
+13. update: check, installation pieces without network, child processes, install, wizard
+14. right-click menu, scroll bars, tab bar
+15. undo benchmark, `main()` (the frame loop)
+
+### 6.3 How the parts work together
+
+- State is file-level `static` data: `E[]`/`nE`, `cam`, `modified`, `rev`, `dirty`, `order_dirty`.
+  Every change goes through `touch()` (bumps `rev`); an undo step is committed when `rev` has moved
+  after a finished action, not during a drag.
+- Parsed text and layout are cached per element (`parsed`); markup is parsed only when the text changes.
+- Redraw on demand: the frame loop sleeps until an event arrives (`EnableEventWaiting`), and renders only when `dirty`.
+- Network and processes: `curl` runs as a CHILD process, never through a shell. Download addresses must
+  start with the project's GitHub release URL; the SHA-256 from `SHA256SUMS` must match. No signature yet (section 55).
+- Platform differences: only where needed (`proc_spawn`/`proc_poll`/`proc_kill`, `dir_writable`, install
+  rename). Linux tests simulate Windows with `UMLEC_INSTALL_ASIDE`, `UMLEC_RESTART_SPAWN`, `UMLEC_TMP`.
+- Tests: unit tests (`./build.sh test`), UI scenarios (`tools/test_files_ui.py`, Xvfb), `./build.sh release`.
+
+### 6.4 Known weak points
+
+- `main()` is about 700 lines: input, mouse, palette, drawing and the undo commit are in one function;
+  platform special cases (AltGr as Ctrl+RightAlt, dozing between events) sit inside it.
+- Several state flags for undo merging (`pending_kind`, `type_break_after`, `break_next`).
+- One file of about 5800 lines; the update code (about 800 lines) shares it with the editor.
+
+### 6.5 Rules for changes
+
+1. A new feature gets its own banner section in `main_umlec.c` and its own section in this document.
+2. A platform special case gets a comment in the code, an entry here, and a test hook if it can be simulated.
+3. No new global flag when the information can be derived from existing state.
+4. New input handling goes into a function called from `main()`, not into `main()` itself.
 
 ## 7. Plan
 
