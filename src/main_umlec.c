@@ -1570,7 +1570,7 @@ static bool file_menu_open = false;
 static bool ctx_open = false;                           /* the right-click menu */
 static bool help_menu_open = false, help_open = false;    /* the Help menu under its button; the table of keys and mouse actions */
 static bool help_fresh = false;                          /* the table was opened in this frame: that click must not close it */
-static int help_page = 0;                                /* 0 keys and mouse, 1 keywords for the text of elements */
+static int help_page = 0;                                /* 0 keys and mouse, 1 keywords for the text of elements, 2 the command line */
 static float kw_scroll = 0;                              /* scroll position of the keyword list (px) */
 
 /* ---- paths: '/' separators everywhere, absolute and canonical ---- */
@@ -2222,21 +2222,21 @@ static void help_show_page(bool on, int page)
     if (on == help_open && (!on || page == help_page)) return;
     help_open = on; help_fresh = on;
     if (on) { help_page = page; kw_scroll = 0; help_menu_open = false; file_menu_open = false; ctx_open = false; }
-    TRACE(on ? "help.open" : "help.close", "table=%s", help_page == 1 ? "keywords" : "keys");
+    TRACE(on ? "help.open" : "help.close", "table=%s", help_page == 2 ? "commandline" : help_page == 1 ? "keywords" : "keys");
     dirty = true;
 }
 static void help_show(bool on) { help_show_page(on, 0); }
 static void help_menu_draw(void)
 {
-    static const char *const ITEM[2] = { "Keyboard and mouse", "Keywords for elements" };
+    static const char *const ITEM[3] = { "Keyboard and mouse", "Keywords for elements", "Command line" };
     Rectangle fb = { 280, 7, 62, 30 };
-    Rectangle mr = { 280, (float)TOOL_H, 260, 68 };
+    Rectangle mr = { 280, (float)TOOL_H, 260, 98 };
     Vector2 m = GetMousePosition();
     bool lp = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     int i;
     DrawRectangleRec(mr, (Color){ 250, 250, 250, 255 });
     DrawRectangleLinesEx(mr, 1, (Color){ 110, 110, 110, 255 });
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < 3; i++) {
         Rectangle row = { mr.x + 4, mr.y + 4 + (float)i*30, mr.width - 8, 30 };
         bool hover = CheckCollisionPointRec(m, row);
         if (hover) DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
@@ -2340,10 +2340,46 @@ static const char *const KEYWORDS[][3] = {
     { "fontsize=14", "font size of the whole diagram", "file settings" },
     { "fontfamily=SansSerif", "or Serif, Monospaced", "file settings" } };
 #define KEYWORDS_N ((int)(sizeof KEYWORDS/sizeof KEYWORDS[0]))
-#define KW_ROW_H 23.0f
-static void kw_draw(int W, int H)
+
+/* The command line: the one table for `umlec --help`, for Help > Command line and (kept in step by hand) for the README. Columns: what to type (a
+ * click copies it), what it does, - . A line with no second column is a heading. */
+static const char *const CMDLINE[][3] = {
+    { "Open diagrams", NULL, NULL },
+    { "umlec file.uxf", "open a diagram; more files: one tab each", "" },
+    { "umlec", "start with an empty diagram", "" },
+    { "Window", NULL, NULL },
+    { "umlec --line-width 1 file.uxf", "line width on screen, 1 to 6 (default 2)", "" },
+    { "umlec --no-update-check", "do not look for a newer release at start", "" },
+    { "Pictures", NULL, NULL },
+    { "umlec file.uxf --export out.png", "draw the diagram to a picture and quit", "" },
+    { "umlec file.uxf --export out.png --export-scale 2", "the same, twice as large", "" },
+    { "Check and repair, no window", NULL, NULL },
+    { "umlec --check file.uxf", "list what UMLet would read differently", "" },
+    { "umlec --fix file.uxf", "put it right and write the file back", "" },
+    { "umlec --fix file.uxf --out fixed.uxf", "the same, into a copy; the original stays", "" },
+    { "exit status of --check and --fix", "0 ok, 1 something found or left, 2 unreadable file", "" },
+    { "Other", NULL, NULL },
+    { "umlec --version", "print the version and quit", "" },
+    { "umlec --help", "print this list and quit", "" },
+    { "umlec --trace trace.log file.uxf", "record what the program does (- prints it)", "" } };
+#define CMDLINE_N ((int)(sizeof CMDLINE/sizeof CMDLINE[0]))
+
+/* umlec --help */
+static void print_help(void)
 {
-    float pw = fminf(900, (float)W - 20), ph = fminf(720, (float)H - 20), content = (float)KEYWORDS_N*KW_ROW_H;
+    int i;
+    printf("umlec %s - an editor for UMLet diagrams (.uxf)\n", UMLEC_VERSION);
+    for (i = 0; i < CMDLINE_N; i++) {
+        if (!CMDLINE[i][1]) printf("\n%s:\n", CMDLINE[i][0]);
+        else printf("  %-52s %s\n", CMDLINE[i][0], CMDLINE[i][1]);
+    }
+}
+
+#define KW_ROW_H 23.0f
+/* the table pages of the Help window: the keywords and the command line (a click on a line copies its first column) */
+static void kw_draw(int W, int H, const char *const (*T)[3], int tn, const char *title, const char *hint, const char *h1, const char *h2, const char *h3, float cx2, float cx3, const char *what)
+{
+    float pw = fminf(900, (float)W - 20), ph = fminf(720, (float)H - 20), content = (float)tn*KW_ROW_H;
     Rectangle p = { ((float)W - pw)/2, ((float)H - ph)/2, pw, ph }, lr, ok;
     Vector2 m = GetMousePosition();
     Color blue = { 0, 90, 190, 255 };
@@ -2351,36 +2387,36 @@ static void kw_draw(int W, int H)
     int i, hit = -1;
     lr = (Rectangle){ p.x + 8, p.y + 96, p.width - 16, p.height - 96 - 54 };
     ok = (Rectangle){ p.x + p.width - 100, p.y + p.height - 42, 88, 30 };
-    x1 = lr.x + 8; x2 = lr.x + 268; x3 = lr.x + 668;
+    x1 = lr.x + 8; x2 = lr.x + cx2; x3 = lr.x + cx3;
     maxs = fmaxf(0, content - lr.height);
     if (CheckCollisionPointRec(m, p)) kw_scroll -= GetMouseWheelMove()*KW_ROW_H*3;
     kw_scroll = clampf(kw_scroll, 0, maxs);
     DrawRectangle(0, 0, W, H, (Color){ 0, 0, 0, 90 });
     DrawRectangleRec(p, (Color){ 252, 252, 252, 255 });
     DrawRectangleLinesEx(p, 1, (Color){ 100, 100, 100, 255 });
-    text_draw("Keywords for the text of an element", (Vector2){ p.x + 16, p.y + 12 }, 22, BLACK);
-    text_draw("Click a line to copy it, then paste it with Ctrl+V into the text of an element (a line of its own).", (Vector2){ p.x + 16, p.y + 44 }, 15, (Color){ 70, 70, 70, 255 });
-    text_draw_s("Copy", (Vector2){ x1, p.y + 72 }, 16, blue, FS_BOLD);
-    text_draw_s("What it does", (Vector2){ x2, p.y + 72 }, 16, blue, FS_BOLD);
-    text_draw_s("Used for", (Vector2){ x3, p.y + 72 }, 16, blue, FS_BOLD);
+    text_draw(title, (Vector2){ p.x + 16, p.y + 12 }, 22, BLACK);
+    text_draw(hint, (Vector2){ p.x + 16, p.y + 44 }, 15, (Color){ 70, 70, 70, 255 });
+    text_draw_s(h1, (Vector2){ x1, p.y + 72 }, 16, blue, FS_BOLD);
+    text_draw_s(h2, (Vector2){ x2, p.y + 72 }, 16, blue, FS_BOLD);
+    if (h3) text_draw_s(h3, (Vector2){ x3, p.y + 72 }, 16, blue, FS_BOLD);
     DrawLine((int)(p.x + 8), (int)(lr.y - 2), (int)(p.x + p.width - 8), (int)(lr.y - 2), (Color){ 190, 190, 190, 255 });
     BeginScissorMode((int)lr.x, (int)lr.y, (int)lr.width, (int)lr.height);
-    for (i = 0; i < KEYWORDS_N; i++) {
+    for (i = 0; i < tn; i++) {
         float y = lr.y + (float)i*KW_ROW_H - kw_scroll;
         Rectangle row = { lr.x, y, lr.width - 12, KW_ROW_H };
         if (y + KW_ROW_H < lr.y || y > lr.y + lr.height) continue;
-        if (!KEYWORDS[i][1]) {
-            text_draw_s(KEYWORDS[i][0], (Vector2){ x1, y + 2 }, 16, blue, FS_BOLD);
+        if (!T[i][1]) {
+            text_draw_s(T[i][0], (Vector2){ x1, y + 2 }, 16, blue, FS_BOLD);
             DrawLine((int)lr.x, (int)(y + KW_ROW_H - 1), (int)(lr.x + lr.width - 12), (int)(y + KW_ROW_H - 1), (Color){ 215, 215, 215, 255 });
             continue;
         }
-        if (KEYWORDS[i][0][0] && CheckCollisionPointRec(m, row) && CheckCollisionPointRec(m, lr)) {
+        if (T[i][0][0] && CheckCollisionPointRec(m, row) && CheckCollisionPointRec(m, lr)) {
             hit = i;
             DrawRectangleRec(row, (Color){ 200, 220, 255, 255 });
         }
-        text_draw(KEYWORDS[i][0], (Vector2){ x1, y + 2 }, 16, BLACK);
-        text_draw(KEYWORDS[i][1], (Vector2){ x2, y + 2 }, 16, (Color){ 70, 70, 70, 255 });
-        text_draw(KEYWORDS[i][2], (Vector2){ x3, y + 2 }, 16, GRAY);
+        text_draw(T[i][0], (Vector2){ x1, y + 2 }, 16, BLACK);
+        text_draw(T[i][1], (Vector2){ x2, y + 2 }, 16, (Color){ 70, 70, 70, 255 });
+        if (h3) text_draw(T[i][2], (Vector2){ x3, y + 2 }, 16, GRAY);
     }
     EndScissorMode();
     if (maxs > 0) {                                                    /* scroll bar */
@@ -2393,9 +2429,9 @@ static void kw_draw(int W, int H)
     if (help_fresh) { help_fresh = false; return; }
     if (hit >= 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         char msg[160];
-        SetClipboardText(KEYWORDS[hit][0]);
-        TRACE("help.copy", "text=%s", tq(KEYWORDS[hit][0]));
-        snprintf(msg, sizeof msg, "copied %s - paste it with Ctrl+V into the text of an element", KEYWORDS[hit][0]);
+        SetClipboardText(T[hit][0]);
+        TRACE("help.copy", "text=%s", tq(T[hit][0]));
+        snprintf(msg, sizeof msg, "copied %s - %s", T[hit][0], what);
         set_status(msg);
         help_show(false);
         return;
@@ -2406,7 +2442,10 @@ static void kw_draw(int W, int H)
 
 static void help_draw(int W, int H)
 {
-    if (help_page == 1) { kw_draw(W, H); return; }
+    if (help_page == 1) { kw_draw(W, H, KEYWORDS, KEYWORDS_N, "Keywords for the text of an element", "Click a line to copy it, then paste it with Ctrl+V into the text of an element (a line of its own).",
+                                  "Copy", "What it does", "Used for", 268, 668, "paste it with Ctrl+V into the text of an element"); return; }
+    if (help_page == 2) { kw_draw(W, H, CMDLINE, CMDLINE_N, "Command line", "Click a line to copy it, then paste it into a terminal (replace file.uxf by your file).",
+                                  "Copy", "What it does", NULL, 440, 0, "paste it into a terminal"); return; }
     float pw = fminf(900, (float)W - 20), rows, rh, fs, ph, x, y, col;
     Rectangle p, ok;
     Vector2 m = GetMousePosition();
@@ -3153,6 +3192,7 @@ int main(int argc, char **argv)
     bool hook_wizard = false;                                                        /* test: open the update wizard at start (screenshots) */
     const char *hook_dialog = NULL, *hook_msg = NULL, *hook_dialog_dir = NULL;     /* test: open a dialog / prompt at start (screenshots) */
     bool hook_menu = false, hook_modify = false;
+    int hook_help = 0;                                /* --help-page N: start with page N of the Help window open (tests, screenshots) */
     float export_scale = 1.0f;
     int shot_frame = 4;
     int max_frames = 0, frames = 0, a;
@@ -3194,6 +3234,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--msg") && a + 1 < argc) hook_msg = argv[++a];
         else if (!strcmp(argv[a], "--update-wizard")) hook_wizard = true;
         else if (!strcmp(argv[a], "--menu")) hook_menu = true;
+        else if (!strcmp(argv[a], "--help-page") && a + 1 < argc) hook_help = atoi(argv[++a]) + 1;
         else if (!strcmp(argv[a], "--modify")) hook_modify = true;
         else if (!strcmp(argv[a], "--export") && a + 1 < argc) export_cli = argv[++a];
         else if (!strcmp(argv[a], "--export-scale") && a + 1 < argc) export_scale = (float)atof(argv[++a]);
@@ -3214,6 +3255,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--undobench") && a + 1 < argc) return undobench(argv[++a]);
         else if (!strcmp(argv[a], "--bench")) bench = true;
         else if (!strcmp(argv[a], "--version")) { printf("umlec %s\n", UMLEC_VERSION); return 0; }
+        else if (!strcmp(argv[a], "--help") || !strcmp(argv[a], "-h")) { print_help(); return 0; }
         else if (!strcmp(argv[a], "--fix") && a + 1 < argc) { const char *f = argv[++a], *o = (a + 2 < argc && !strcmp(argv[a + 1], "--out")) ? argv[a + 2] : NULL; return fix_file(f, o); }
         else if (!strcmp(argv[a], "--check")) { int first = ++a; while (a < argc && strncmp(argv[a], "--", 2)) a++; return check_files(a - first, argv + first); }
         else if (!strcmp(argv[a], "--check-updates")) check_updates = true;
@@ -3226,6 +3268,7 @@ int main(int argc, char **argv)
             else { int k; TRACE("app.start", "args=%d", argc - 1); for (k = 1; k < argc; k++) TRACE("app.arg", "%s", tq(argv[k])); }
         }
         else if (!strcmp(argv[a], "--view") && a + 3 < argc) { view_set = true; view_x = (float)atof(argv[a + 1]); view_y = (float)atof(argv[a + 2]); view_z = (float)atof(argv[a + 3]); a += 3; }   /* test: start with this view */
+        else if (!strncmp(argv[a], "--", 2)) { fprintf(stderr, "umlec: unknown option %s (umlec --help lists them)\n", argv[a]); return 2; }
         else if (open_path) { if (n_extra < MAX_TABS) extra_paths[n_extra++] = argv[a]; }      /* more files: one tab each */
         else open_path = argv[a];
     }
@@ -3303,6 +3346,7 @@ int main(int argc, char **argv)
         else msg_open(MSG_ERROR, "Could not open\nsome/file.uxf\nIt is not a readable UMLet diagram.", AFTER_NONE, NULL, NULL);
     }
     if (hook_menu) file_menu_open = true;
+    if (hook_help) help_show_page(true, hook_help - 1);
     idle_ok = !(bench || max_frames || shot);          /* scripted runs count frames: keep them free-running */
     if (max_frames || exit_save) signal(SIGTERM, on_stop_signal);
     last_activity = GetTime();

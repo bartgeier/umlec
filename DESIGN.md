@@ -1210,3 +1210,13 @@ drawing commands (`drawLine(..)`, `drawRectangle(..)` ... with fg, bg, lt, lw): 
 umlec lists the key as known but does not draw the commands yet (they show as text). (2) Java classes compiled at run time (`CustomElementCompiler`):
 not possible here. Both live only in the text of an element, which umlec keeps unchanged. Rule for `--fix`: it changes coordinates, sizes and arrow points,
 never the text. Open idea: draw the `customelement=` commands in the renderer; an AI could use them for any shape.
+
+## 63. `umlec --help` and Help > Command line (2026-12-21)
+
+`umlec --help` (and `-h`) used to open a file called `--help` ("cannot open --help"). Now it prints the options and quits (exit 0), and an
+unknown option starting with `--` is an error (`umlec: unknown option --foo (umlec --help lists them)`, exit 2) instead of a file name.
+The same table, `CMDLINE` in src/main_umlec.c, feeds `--help` and a third Help entry, **Command line**: click a line to copy a ready-made
+command (`umlec --fix file.uxf`) and paste it into a terminal. The README option table is kept in step by hand; add an option to all three
+when one is added. The page is the keywords page with another table: `kw_draw` got the table, the title, the hint and the column
+positions as parameters. Descriptions have to fit 440 px (about 55 characters), the rest of the window is cut off. A test-only option
+`--help-page N` opens page N (0 keys, 1 keywords, 2 command line) at start, for screenshots. Test: scenario `help_commandline_copies`.

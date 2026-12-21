@@ -162,6 +162,17 @@ def keyword_copy():
     os.makedirs(os.path.join(SCR, name), exist_ok=True)
     if os.path.exists(txt): os.remove(txt)
     return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 97", "wait 600", "click 490 170", "wait 400", "cliptext " + txt, "wait 200"], check)
+def cmdline_copy():
+    """Help > Command line: clicking the line "umlec file.uxf" copies it to the clipboard and closes the table."""
+    name = "help_commandline_copies"
+    txt = os.path.join(SCR, name, "clip.txt")
+    def check(tmp, out, took):
+        got = open(txt, encoding="utf-8").read() if os.path.exists(txt) else None
+        ok = got == "umlec file.uxf" and happened(tmp, "help.open", "table=commandline") and happened(tmp, "help.copy", "text=") and happened(tmp, "help.close")
+        return ok, "clipboard text %r, trace: %s" % (got, [l for l in trace(tmp) if "help" in l][-4:])
+    os.makedirs(os.path.join(SCR, name), exist_ok=True)
+    if os.path.exists(txt): os.remove(txt)
+    return run(name, {}, FR, ["click 311 22", "wait 400", "click 400 123", "wait 600", "click 400 170", "wait 400", "cliptext " + txt, "wait 200"], check)
 def fake_github(code, body, later=None):
     """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL).
     `later`: the body from the second request on (a release that appears while the program runs)."""
@@ -327,6 +338,7 @@ scenarios = {
  "update_checks_at_start": lambda: update_scenario("update_checks_at_start", "available", tag="v9.9.9", auto=True),
  "update_off_switch": lambda: update_off_switch(),
  "help_keyword_copies": keyword_copy,
+ "help_commandline_copies": cmdline_copy,
  "copy_puts_picture_on_clipboard": clip_picture,
  "no_opengl_says_so": lambda: no_opengl("no_opengl_says_so"),
  "keyboard_at_other_window": lambda: stuck_keyboard("keyboard_at_other_window"),
