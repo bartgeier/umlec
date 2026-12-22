@@ -20,7 +20,7 @@ APP_TEST(arrows, glued_ends_follow_moved_and_resized_boxes)
     EXPECT_TRUE(px == 100 && py == 65);
     EXPECT_TRUE(ABSX(r, 1) == 200 && ABSY(r, 1) == 25);
 
-    /* resize A wider: endpoint stays on the right border, at the same relative height */
+    /* resize A wider: the right side moves, the endpoint goes with it and keeps its height */
     glue_build();
     E[a].w = 200; glue_update(); nglue = 0;
     EXPECT_TRUE(ABSX(r, 0) == 200 && ABSY(r, 0) == 65);
@@ -109,12 +109,12 @@ APP_TEST(arrows, glued_ends_follow_resize_from_any_handle)
     parse_pts(&E[rr], "10;10;60;10");                        /* abs (50,125) -> (100,125): ends on A's LEFT edge, mid height */
     E[ba].sel = true;
     glue_build();
-    EXPECT_TRUE(nglue == 1 && glue[0].pt == 1 && glue[0].fx == 0 && glue[0].fy == 0.5f);
+    EXPECT_TRUE(nglue == 1 && glue[0].pt == 1 && glue[0].ax == 100 && glue[0].ay == 125);
     nr = resize_rect((Rectangle){ E[ba].x, E[ba].y, E[ba].w, E[ba].h }, -1, -1, (Vector2){ 70, 80 });   /* drag top-left corner */
     E[ba].x = nr.x; E[ba].y = nr.y; E[ba].w = nr.width; E[ba].h = nr.height;
     glue_update(); nglue = 0;
     EXPECT_TRUE(E[ba].x == 70 && E[ba].y == 80 && E[ba].w == 130 && E[ba].h == 70);
-    EXPECT_TRUE(E[rr].x + E[rr].pts[1].x == 70 && E[rr].y + E[rr].pts[1].y == 115);                              /* still on the left edge, mid height */
+    EXPECT_TRUE(E[rr].x + E[rr].pts[1].x == 70 && E[rr].y + E[rr].pts[1].y == 125);                              /* follows the left edge to x=70, but STAYS at y=125: a stretched side leaves its ends where they are (UMLet) */
     EXPECT_TRUE(E[rr].x + E[rr].pts[0].x == 50 && E[rr].y + E[rr].pts[0].y == 125);                              /* free end did not move */
     clear_all();
 }
@@ -177,4 +177,42 @@ APP_TEST(arrows, line_styles_solid_dashed_dotted)
     i = elem_add("UMLClass", 0, 0, 100, 50, "lt=..", -1); parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 2);
     i = elem_add("UMLClass", 0, 0, 100, 50, "lt=.", -1);  parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 1);
     i = elem_add("UMLClass", 0, 0, 100, 50, "A", -1);     parse_style(&E[i]); EXPECT_EQ((int)E[i].dashed, 0);
+}
+
+/* UMLet (Stickables.java): stretching a box leaves the arrow ends on its sides where they are; only a side that MOVES takes its ends along */
+static int gl_box_and_arrow(const char *pts)
+{
+    int a, r;
+    clear_all(); nglue = 0; sel_clear();
+    a = elem_add("UMLClass", 0, 0, 100, 50, "A", 1);
+    r = elem_add("Relation", 0, 0, 300, 100, "lt=->", 5);
+    parse_pts(&E[r], pts);
+    E[a].sel = true;
+    glue_build();
+    return a;
+}
+APP_TEST(arrows, stretching_the_bottom_leaves_an_end_in_the_middle_of_the_right_side_where_it_is)
+{
+    int a = gl_box_and_arrow("100;20;250;20"), r = nE - 1;                    /* the first end is on the right side, 20 below the top */
+    EXPECT_TRUE(nglue == 1);
+    E[a].h = 80; glue_update(); nglue = 0;                                    /* the bottom goes down by 30: the right side gets longer */
+    EXPECT_TRUE(ABSX(r, 0) == 100 && ABSY(r, 0) == 20);                      /* the end did not move (proportional would have given 32) */
+}
+APP_TEST(arrows, stretching_the_right_side_takes_the_ends_on_it_along_and_keeps_their_height)
+{
+    int a = gl_box_and_arrow("100;30;250;30"), r = nE - 1;
+    E[a].w = 140; glue_update(); nglue = 0;
+    EXPECT_TRUE(ABSX(r, 0) == 140 && ABSY(r, 0) == 30);
+}
+APP_TEST(arrows, an_end_that_is_left_off_a_shorter_side_goes_to_its_corner)
+{
+    int a = gl_box_and_arrow("100;40;250;40"), r = nE - 1;                    /* 10 above the bottom corner */
+    E[a].h = 30; glue_update(); nglue = 0;                                    /* the bottom comes up by 20: (100, 40) is below the box now */
+    EXPECT_TRUE(ABSX(r, 0) == 100 && ABSY(r, 0) == 30);                      /* the nearest end of the shortened right side */
+}
+APP_TEST(arrows, moving_a_box_moves_its_ends_by_the_same_amount)
+{
+    int a = gl_box_and_arrow("100;20;250;20"), r = nE - 1;
+    E[a].x += 30; E[a].y += 40; glue_update(); nglue = 0;
+    EXPECT_TRUE(ABSX(r, 0) == 130 && ABSY(r, 0) == 60 && ABSX(r, 1) == 250 && ABSY(r, 1) == 20);
 }

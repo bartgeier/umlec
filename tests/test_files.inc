@@ -149,3 +149,19 @@ APP_TEST(files, unreadable_file_leaves_the_diagram)
     EXPECT_TRUE(doc_open(pa) && nE == 1 && !strcmp(E[0].text, "FromFile") && !modified && !can_undo());       /* history starts fresh */
     EXPECT_TRUE(tree_remove());
 }
+
+/* Ctrl+S saves to cur_path and passes cur_path itself to save_doc: copying a string onto itself with snprintf is undefined, and glibc empties it
+ * (the tab was called "untitled" after the save). */
+APP_TEST(files, saving_to_the_current_path_keeps_the_file_name)
+{
+    char want[128];
+    snprintf(want, sizeof want, "/tmp/umlec_save_same_%ld.uxf", (long)getpid());
+    elem_add("UMLClass", 0, 0, 100, 60, "A", 1);
+    snprintf(cur_path, sizeof cur_path, "%s", want);
+    EXPECT_TRUE(save_doc(cur_path, 0.0));
+    EXPECT_TRUE(!strcmp(cur_path, want));                  /* the name is still there */
+    EXPECT_TRUE(save_doc(cur_path, 1.0));                  /* and a second Ctrl+S works the same */
+    EXPECT_TRUE(!strcmp(cur_path, want));
+    remove(want);
+    cur_path[0] = 0;
+}

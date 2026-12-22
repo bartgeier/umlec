@@ -187,7 +187,7 @@ bool save_doc(const char *path, double now)
 {
     if (rev != committed_rev) undo_commit(UC_ACTION, now);
     if (!save_uxf(path)) { TRACE("file.save_failed", "path=%s", tq(path)); return false; }
-    snprintf(cur_path, sizeof cur_path, "%s", path);
+    if (path != cur_path) snprintf(cur_path, sizeof cur_path, "%s", path);      /* Ctrl+S passes cur_path itself: a string copied onto itself is undefined, glibc empties it */
     TRACE("file.save", "path=%s elements=%d", tq(path), nE);
     modified = false;
     saved_id = hcur >= 0 ? hist[hcur].id : 0;

@@ -197,6 +197,12 @@ def check_select():
         ok = x == 103 and happened(tmp, "check.select", "element=1") and happened(tmp, "help.close") and not happened(tmp, "check.fix", "changes=")
         return ok, "x=%s, trace: %s" % (x, [l for l in trace(tmp) if "check" in l or "help" in l][-4:])
     return run("check_line_selects_element", {"a.uxf": OFFGRID}, "TMP/a.uxf " + FR, ["click 377 22", "wait 500", "click 400 127", "wait 400"], check)
+def save_twice():
+    """Ctrl+S on a diagram that has a file saves it and KEEPS the file name: the second Ctrl+S saves again, it does not open Save As (the name was lost once)."""
+    def check(tmp, out, took):
+        n = happened(tmp, "file.save", "a.uxf")
+        return n == 2 and not happened(tmp, "dialog.open", "mode=save"), "saves %d, Save As opened %d times" % (n, happened(tmp, "dialog.open", "mode=save"))
+    return run("save_keeps_the_file_name", {"a.uxf": doc("One")}, "TMP/a.uxf " + FR + " --modify", ["key s ctrl", "wait 500", "key s ctrl", "wait 500"], check)
 def fake_github(code, body, later=None):
     """A tiny local web server that answers every request like GitHub's releases API would (the program is pointed at it with UMLEC_UPDATE_URL).
     `later`: the body from the second request on (a release that appears while the program runs)."""
@@ -363,6 +369,7 @@ scenarios = {
  "update_off_switch": lambda: update_off_switch(),
  "help_keyword_copies": keyword_copy,
  "help_commandline_copies": cmdline_copy,
+ "save_keeps_the_file_name": save_twice,
  "check_line_selects_element": check_select,
  "check_button_fix_all": lambda: check_fix("check_button_fix_all", False),
  "check_fix_is_one_undo_step": lambda: check_fix("check_fix_is_one_undo_step", True),

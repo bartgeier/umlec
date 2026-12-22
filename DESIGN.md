@@ -1255,3 +1255,23 @@ single file carries its icon, in three places:
   installed before has no icon: run `umlec --install` once more (it rewrites the entry, and does not copy the program onto itself);
 - **`umlec.exe`**: `assets/umlec.rc` is compiled with `x86_64-w64-mingw32-windres` and linked in (release workflow; the object file is written outside `out/`,
   that folder is what gets published). Checked locally: the .exe has a `.rsrc` section.
+
+## 67. Bug: Ctrl+S made the tab "untitled" (2026-12-22)
+
+`save_cmd` calls `save_doc(cur_path, ...)`, and `save_doc` ended with `snprintf(cur_path, sizeof cur_path, "%s", path)`: the source and the destination were the
+same buffer. That is undefined behaviour, and glibc answers it with an empty string, so after a Ctrl+S the diagram had no file name (tab "untitled", the next Ctrl+S
+opened Save As). Save As never showed it (its path is another buffer). Fix: `if (path != cur_path)` in `save_doc`. Tests: unit `files.saving_to_the_current_path_keeps_the_file_name`
+(fails on the old code) and UI scenario `save_keeps_the_file_name` (two Ctrl+S: two saves, no Save As; fails on the old code with "Save As opened 1 times"). Lesson: a
+string function never gets the same buffer as source and destination; a pointer comparison before the copy is enough.
+
+## 68. Stretching a box leaves the arrow ends where they are (2026-12-22)
+
+Reported: stretch a class or a state and an arrow attached to it loses the grid; in UMLet the arrow stays where it is. `glue.c` kept every glued end at the same
+FRACTION of the box (an end at 35 of 70, the box 70 -> 90 high: 45), which is off the grid. UMLet's rule (`Stickables.moveStickPointsBasedOnPolygonChanges`,
+read from the source) is different and now implemented: the four sides of the rectangle (top, right, bottom, left) before and after are compared; the nearest
+CHANGED side within 10 px of the end decides. A side that has the same length (the box moved, or only this side moved) takes the end along; a side that got
+longer or shorter leaves an end that is still on it where it is; an end that is no longer on a shortened side goes to its nearer corner. `Glue` keeps the box
+rectangle and the end's position from the moment the drag started, so the result does not depend on the path of the mouse. Tests: `arrows.stretching_...`,
+`..._takes_the_ends_on_it_along_...`, `an_end_that_is_left_off_a_shorter_side_goes_to_its_corner`, `moving_a_box_moves_its_ends_...`; the test that dragged
+the top-left corner now expects the end at y=125 (it stays), not 115. Mutation-checked. Not changed: WHICH ends are glued is still umlec's own test (within 5 px of the
+border of a selected box, section 62) and not UMLet's (< 9 px from the sticking polygon); and the sides of a use case are treated like those of its rectangle.
